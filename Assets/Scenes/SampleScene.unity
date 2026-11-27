@@ -2220,7 +2220,7 @@ MonoBehaviour:
   darkBackgroundPanel: {fileID: 2123675035}
   controlsPlate: {fileID: 0}
   controlsPlatePosition: {x: 680, y: 0}
-  controlsPlateSize: {x: 380, y: 350}
+  controlsPlateSize: {x: 400, y: 650}
   controlsPlateFontSize: 13
   controlsPlateLineSpacing: 6
   controlsPlateBgColor: {r: 0.08, g: 0.07, b: 0.05, a: 0.95}
@@ -13388,6 +13388,8 @@ MonoBehaviour:
   destructibleWallPrefab: {fileID: 5394952081114656650, guid: aab30e9ede35a674894acd4052f36be1, type: 3}
   solidWallPrefab: {fileID: 5247707428247068767, guid: 1c8c186c7dde9fb4383f36157d349ca5, type: 3}
   branchSwitchChance: 0.4
+  currentSeed: 0
+  useSpecificSeed: 0
   targetVaults: 2
   spawnedVaultsCount: 0
   enableRoomLighting: 1
