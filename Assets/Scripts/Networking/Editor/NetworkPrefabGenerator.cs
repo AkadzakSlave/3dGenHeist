@@ -9,7 +9,7 @@ namespace WildBunch.Networking.Editor
     [InitializeOnLoad]
     public static class NetworkPrefabGenerator
     {
-        private const string SourcePrefabPath = "Assets/Prefabs/PlayerModel 1.prefab";
+        private const string SourcePrefabPath = "Assets/Prefabs/Player.prefab";
         private const string TargetPrefabPath = "Assets/Resources/NetworkPlayer.prefab";
 
         static NetworkPrefabGenerator()
@@ -20,6 +20,12 @@ namespace WildBunch.Networking.Editor
         [MenuItem("Tools/Wild Bunch/Generate Network Player Prefab")]
         public static void EnsureNetworkPlayerPrefab()
         {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(TargetPrefabPath) != null)
+            {
+                // Already generated
+                return;
+            }
+
             GameObject sourcePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePrefabPath);
             if (sourcePrefab == null)
             {
@@ -27,46 +33,11 @@ namespace WildBunch.Networking.Editor
                 return;
             }
 
-            // Ensure source prefab has network components as well so scene instance has them
-            string sourcePath = AssetDatabase.GetAssetPath(sourcePrefab);
-            GameObject sourceContents = PrefabUtility.LoadPrefabContents(sourcePath);
-            bool sourceModified = false;
-
-            if (sourceContents.GetComponent<NetworkIdentity>() == null)
-            {
-                sourceContents.AddComponent<NetworkIdentity>();
-                sourceModified = true;
-            }
-
-            if (sourceContents.GetComponent<NetworkTransformReliable>() == null)
-            {
-                NetworkTransformReliable netTransform = sourceContents.AddComponent<NetworkTransformReliable>();
-                netTransform.syncDirection = SyncDirection.ClientToServer;
-                sourceModified = true;
-            }
-
-            if (sourceContents.GetComponent<NetworkPlayerIdentity>() == null)
-            {
-                sourceContents.AddComponent<NetworkPlayerIdentity>();
-                sourceModified = true;
-            }
-
-            if (sourceContents.GetComponent<NetworkItemSync>() == null)
-            {
-                sourceContents.AddComponent<NetworkItemSync>();
-                sourceModified = true;
-            }
-
-            if (sourceModified)
-            {
-                PrefabUtility.SaveAsPrefabAsset(sourceContents, sourcePath);
-            }
-            PrefabUtility.UnloadPrefabContents(sourceContents);
-
-            // Re-instantiate to create clean TargetPrefab in Resources
+            // Instantiate temporary instance in editor
             GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(sourcePrefab);
             instance.name = "NetworkPlayer";
 
+            // Add Network components if missing
             if (instance.GetComponent<NetworkIdentity>() == null)
             {
                 instance.AddComponent<NetworkIdentity>();
@@ -75,7 +46,7 @@ namespace WildBunch.Networking.Editor
             if (instance.GetComponent<NetworkTransformReliable>() == null)
             {
                 NetworkTransformReliable netTransform = instance.AddComponent<NetworkTransformReliable>();
-                netTransform.syncDirection = SyncDirection.ClientToServer;
+                netTransform.syncDirection = SyncDirection.ClientToServer; // Local player controls their own movement
             }
 
             if (instance.GetComponent<NetworkPlayerIdentity>() == null)
@@ -100,7 +71,7 @@ namespace WildBunch.Networking.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} based on {SourcePrefabPath}!");
+            Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} for co-op!");
         }
     }
 }
