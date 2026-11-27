@@ -71,6 +71,10 @@ public class PlayerInteraction : MonoBehaviour
 
     public bool IsLocalPlayer()
     {
+        if (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return true;
+        }
         var netIdentity = GetComponent<Mirror.NetworkIdentity>();
         if (netIdentity != null)
         {

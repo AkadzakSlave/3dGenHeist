@@ -54,6 +54,10 @@ public class PlayerCamera : MonoBehaviour
 
     public bool IsLocalPlayer()
     {
+        if (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return true;
+        }
         var netIdentity = GetComponentInParent<Mirror.NetworkIdentity>();
         if (netIdentity != null)
         {
