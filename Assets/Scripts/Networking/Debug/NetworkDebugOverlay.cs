@@ -63,8 +63,17 @@ namespace WildBunch.Networking.Debug_Overlay
             m_WindowRect = GUI.Window(9999, m_WindowRect, DrawWindow, "Wild Bunch — Сетевое кооп-меню [F9]");
         }
 
+        private Texture2D m_SolidTexture;
+
         private void InitStyles()
         {
+            if (m_SolidTexture == null)
+            {
+                m_SolidTexture = new Texture2D(1, 1);
+                m_SolidTexture.SetPixel(0, 0, new Color(0.12f, 0.11f, 0.10f, 0.98f));
+                m_SolidTexture.Apply();
+            }
+
             if (m_HeaderStyle == null)
             {
                 m_HeaderStyle = new GUIStyle(GUI.skin.label)
@@ -85,6 +94,12 @@ namespace WildBunch.Networking.Debug_Overlay
 
         private void DrawWindow(int windowId)
         {
+            // Отрисовываем плотный непрозрачный фон окна (полностью устраняет шлейфы при перетаскивании)
+            if (m_SolidTexture != null)
+            {
+                GUI.DrawTexture(new Rect(0, 0, m_WindowRect.width, m_WindowRect.height), m_SolidTexture, ScaleMode.StretchToFill);
+            }
+
             GUILayout.BeginVertical();
 
             // Status block
@@ -97,6 +112,13 @@ namespace WildBunch.Networking.Debug_Overlay
             GUILayout.Label($"Steam Available: {SteamBootstrap.IsSteamAvailable}");
             GUILayout.Label($"Steam User: {SteamBootstrap.CurrentPersonaName} ({SteamBootstrap.CurrentSteamId})");
             GUILayout.Label($"App ID: {SteamBootstrap.ActiveAppId}");
+
+            bool overlayActive = SteamBootstrap.IsSteamAvailable && Steamworks.SteamUtils.IsOverlayEnabled();
+            GUILayout.Label($"Steam Overlay: {(overlayActive ? "Active" : "Disabled by Steam / D3D12")}");
+            if (!overlayActive)
+            {
+                GUILayout.Label("<color=#ffcc66>Инвайт: используйте код лобби или чат Steam</color>");
+            }
 
             if (SteamLobbyManager.IsInLobby)
             {
