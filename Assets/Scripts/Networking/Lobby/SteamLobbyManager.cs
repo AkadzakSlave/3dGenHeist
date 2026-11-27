@@ -170,9 +170,21 @@ namespace WildBunch.Networking.Lobby
             Debug.Log($"[SteamLobbyManager] Lobby created successfully! ID: {CurrentLobbyId.m_SteamID}, GameId: {gameId}");
 
             // Start Mirror Host
-            if (NetworkSessionManager.Instance != null)
+            NetworkSessionManager manager = NetworkSessionManager.Instance != null 
+                ? NetworkSessionManager.Instance 
+                : (Mirror.NetworkManager.singleton as NetworkSessionManager);
+
+            if (manager != null)
             {
-                NetworkSessionManager.Instance.StartHost();
+                if (!Mirror.NetworkServer.active && !Mirror.NetworkClient.active)
+                {
+                    Debug.Log("[SteamLobbyManager] Starting Mirror Host via NetworkSessionManager...");
+                    manager.StartHost();
+                }
+            }
+            else
+            {
+                Debug.LogError("[SteamLobbyManager] Could not start Host: NetworkSessionManager is null!");
             }
 
             OnLobbyCreatedEvent?.Invoke(true, CurrentLobbyId.m_SteamID);

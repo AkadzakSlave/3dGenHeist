@@ -14,7 +14,7 @@ namespace WildBunch.Networking.Core
     [DisallowMultipleComponent]
     public class NetworkSessionManager : NetworkManager
     {
-        public static new NetworkSessionManager Instance => singleton as NetworkSessionManager;
+        public static new NetworkSessionManager Instance { get; private set; }
 
         public static int ConnectedPlayerCount { get; private set; }
 
@@ -73,8 +73,20 @@ namespace WildBunch.Networking.Core
         {
             base.Awake();
 
+            if (Instance != null && Instance != this)
+            {
+                return;
+            }
+            Instance = this;
+
             NetworkSessionConfig config = NetworkSessionConfig.Instance;
             maxConnections = config != null ? config.MaxPlayers : 4;
+        }
+
+        public override void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            base.OnDestroy();
         }
 
         public override void OnStartServer()

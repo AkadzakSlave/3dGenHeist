@@ -468,7 +468,7 @@ public class PauseMenuUI : MonoBehaviour
                     $"<color=#{goldHex}><b>[F5]</b></color>  —  Вид от 3-го / 1-го лица\n" +
                     $"<color=#{goldHex}><b>[V]</b></color>  —  Режим удержания предмета\n\n" +
                     $"<b><color=#5ce1e6>СЕТЬ И КООПЕРАТИВ</color></b>\n" +
-                    $"<color=#5ce1e6><b>[F9 / F8]</b></color>  —  Сетевое меню / Лобби Steam\n\n" +
+                    $"<color=#5ce1e6><b>[F9]</b></color>  —  Сетевое меню / Лобби Steam\n\n" +
                     $"<b><color=#7ed957>ОТЛАДКА И ТЕСТЫ</color></b>\n" +
                     $"<color=#7ed957><b>[F1 / +]</b></color>  —  Чит: +$1000 к балансу\n" +
                     $"<color=#7ed957><b>[F2]</b></color>  —  Метки лута на миникарте\n" +

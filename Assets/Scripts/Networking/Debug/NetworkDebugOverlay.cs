@@ -5,6 +5,7 @@ using Steamworks;
 using WildBunch.Networking.Steam;
 using WildBunch.Networking.Lobby;
 using WildBunch.Networking.Config;
+using WildBunch.Networking.Core;
 
 namespace WildBunch.Networking.Debug_Overlay
 {
@@ -19,7 +20,6 @@ namespace WildBunch.Networking.Debug_Overlay
         public static bool IsOverlayOpen => Instance != null && Instance.showOverlay;
 
         [SerializeField] private bool showOverlay = false;
-        [SerializeField] private KeyCode toggleKey = KeyCode.F9;
 
         private Rect m_WindowRect = new Rect(20, 20, 380, 520);
         private GUIStyle m_HeaderStyle;
@@ -39,31 +39,17 @@ namespace WildBunch.Networking.Debug_Overlay
 
         private void Update()
         {
-            bool togglePressed = false;
-
-            // Поддержка New Input System (основная система ввода проекта)
+            // Поддержка исключительно New Input System без вызова устаревшего UnityEngine.Input
             if (UnityEngine.InputSystem.Keyboard.current != null)
             {
-                if (UnityEngine.InputSystem.Keyboard.current.f9Key.wasPressedThisFrame ||
-                    UnityEngine.InputSystem.Keyboard.current.f8Key.wasPressedThisFrame)
+                if (UnityEngine.InputSystem.Keyboard.current.f9Key.wasPressedThisFrame)
                 {
-                    togglePressed = true;
-                }
-            }
-
-            // Fallback для устаревшей системы ввода
-            if (!togglePressed && Input.GetKeyDown(toggleKey))
-            {
-                togglePressed = true;
-            }
-
-            if (togglePressed)
-            {
-                showOverlay = !showOverlay;
-                if (showOverlay)
-                {
-                    Cursor.lockState = CursorLockMode.None;
-                    Cursor.visible = true;
+                    showOverlay = !showOverlay;
+                    if (showOverlay)
+                    {
+                        Cursor.lockState = CursorLockMode.None;
+                        Cursor.visible = true;
+                    }
                 }
             }
         }
@@ -73,7 +59,7 @@ namespace WildBunch.Networking.Debug_Overlay
             if (!showOverlay) return;
 
             InitStyles();
-            m_WindowRect = GUI.Window(9999, m_WindowRect, DrawWindow, "Wild Bunch — Сетевое кооп-меню [F9 / F8]");
+            m_WindowRect = GUI.Window(9999, m_WindowRect, DrawWindow, "Wild Bunch — Сетевое кооп-меню [F9]");
         }
 
         private void InitStyles()
@@ -148,6 +134,17 @@ namespace WildBunch.Networking.Debug_Overlay
             {
                 if (SteamLobbyManager.IsInLobby)
                 {
+                    if (SteamLobbyManager.IsHost && !NetworkServer.active)
+                    {
+                        if (GUILayout.Button("Start Host Game Server"))
+                        {
+                            var mgr = NetworkSessionManager.Instance != null 
+                                ? NetworkSessionManager.Instance 
+                                : (NetworkManager.singleton as NetworkSessionManager);
+                            if (mgr != null) mgr.StartHost();
+                        }
+                    }
+
                     if (GUILayout.Button("Invite Friends (Overlay)"))
                     {
                         SteamLobbyManager.Instance.OpenInviteOverlay();
