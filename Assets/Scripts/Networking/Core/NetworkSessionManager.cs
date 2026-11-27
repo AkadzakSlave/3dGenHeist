@@ -132,16 +132,92 @@ namespace WildBunch.Networking.Core
         public override void OnServerAddPlayer(NetworkConnectionToClient conn)
         {
             Transform startPos = GetStartPosition();
-            Vector3 spawnPosition = startPos != null ? startPos.position : Vector3.zero;
-            Quaternion spawnRotation = startPos != null ? startPos.rotation : Quaternion.identity;
+            Vector3 spawnPosition = Vector3.zero;
+            Quaternion spawnRotation = Quaternion.identity;
+            bool foundSpawn = false;
 
-            // Offset each player slightly around spawn point so they do not intersect
-            int playerIndex = numPlayers;
-            Vector3 offset = new Vector3((playerIndex % 2 == 0 ? 1f : -1f) * (playerIndex * 0.75f), 0, (playerIndex > 1 ? -1f : 0f));
-            spawnPosition += offset;
+            if (startPos != null)
+            {
+                spawnPosition = startPos.position;
+                spawnRotation = startPos.rotation;
+                foundSpawn = true;
+            }
+
+            // Ищем существующего оффлайн-игрока на сцене
+            PlayerMovement[] existingPms = FindObjectsByType<PlayerMovement>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            PlayerMovement offlinePlayer = null;
+            foreach (var pm in existingPms)
+            {
+                if (pm.GetComponent<NetworkIdentity>() == null)
+                {
+                    offlinePlayer = pm;
+                    break;
+                }
+            }
+
+            if (!foundSpawn)
+            {
+                if (offlinePlayer != null)
+                {
+                    spawnPosition = offlinePlayer.transform.position;
+                    spawnRotation = offlinePlayer.transform.rotation;
+                    foundSpawn = true;
+                }
+                else if (GameManager.Instance != null)
+                {
+                    if (GameManager.Instance.isInLobby && GameManager.Instance.lobbySpawnPoint != null)
+                    {
+                        spawnPosition = GameManager.Instance.lobbySpawnPoint.position;
+                        spawnRotation = GameManager.Instance.lobbySpawnPoint.rotation;
+                        foundSpawn = true;
+                    }
+                    else if (GameManager.Instance.motelSpawnPoint != null)
+                    {
+                        spawnPosition = GameManager.Instance.motelSpawnPoint.position;
+                        spawnRotation = GameManager.Instance.motelSpawnPoint.rotation;
+                        foundSpawn = true;
+                    }
+                    else if (GameManager.Instance.playerTransform != null)
+                    {
+                        spawnPosition = GameManager.Instance.playerTransform.position;
+                        spawnRotation = GameManager.Instance.playerTransform.rotation;
+                        foundSpawn = true;
+                    }
+                }
+            }
+
+            // Для подключающихся клиентов делаем небольшое смещение вокруг точки спавна
+            if (conn.connectionId != 0)
+            {
+                int playerIndex = numPlayers;
+                Vector3 offset = new Vector3((playerIndex % 2 == 0 ? 1.2f : -1.2f) * ((playerIndex + 1) / 2), 0, -1.0f);
+                spawnPosition += offset;
+            }
+
+            // Если это хост (connId == 0) и на сцене был старый оффлайн-игрок без NetworkIdentity,
+            // удаляем его, чтобы избежать дублирования камер, слушателей и управления
+            if (conn.connectionId == 0 && offlinePlayer != null)
+            {
+                Destroy(offlinePlayer.gameObject);
+            }
 
             GameObject playerObj = Instantiate(playerPrefab, spawnPosition, spawnRotation);
+
+            // Временно отключаем CharacterController, чтобы позиция установилась точно без сопротивления коллизий
+            CharacterController cc = playerObj.GetComponent<CharacterController>();
+            if (cc != null) cc.enabled = false;
+            playerObj.transform.position = spawnPosition;
+            playerObj.transform.rotation = spawnRotation;
+            if (cc != null) cc.enabled = true;
+
             NetworkServer.AddPlayerForConnection(conn, playerObj);
+
+            // Обновляем ссылки в GameManager для локального игрока
+            if (conn.connectionId == 0 && GameManager.Instance != null)
+            {
+                GameManager.Instance.playerTransform = playerObj.transform;
+                GameManager.Instance.playerController = cc;
+            }
 
             NetworkPlayerIdentity netPlayer = playerObj.GetComponent<NetworkPlayerIdentity>();
             if (netPlayer != null)

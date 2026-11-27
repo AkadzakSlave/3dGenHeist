@@ -20,8 +20,9 @@ namespace WildBunch.Networking.Debug_Overlay
         public static bool IsOverlayOpen => Instance != null && Instance.showOverlay;
 
         [SerializeField] private bool showOverlay = false;
+        private string m_InputLobbyId = "";
 
-        private Rect m_WindowRect = new Rect(20, 20, 380, 520);
+        private Rect m_WindowRect = new Rect(20, 20, 380, 560);
         private GUIStyle m_HeaderStyle;
         private GUIStyle m_BoxStyle;
 
@@ -129,6 +130,23 @@ namespace WildBunch.Networking.Debug_Overlay
                 {
                     SteamLobbyManager.Instance.CreateLobby(false);
                 }
+
+                GUILayout.Space(8);
+                GUILayout.Label("Join by Steam Lobby ID:", m_HeaderStyle);
+                GUILayout.BeginHorizontal();
+                m_InputLobbyId = GUILayout.TextField(m_InputLobbyId);
+                if (GUILayout.Button("Paste", GUILayout.Width(60)))
+                {
+                    m_InputLobbyId = GUIUtility.systemCopyBuffer;
+                }
+                if (GUILayout.Button("Join", GUILayout.Width(60)))
+                {
+                    if (ulong.TryParse(m_InputLobbyId, out ulong lobbyIdNum) && lobbyIdNum > 0)
+                    {
+                        SteamLobbyManager.Instance.JoinLobby(new CSteamID(lobbyIdNum));
+                    }
+                }
+                GUILayout.EndHorizontal();
             }
             else
             {
