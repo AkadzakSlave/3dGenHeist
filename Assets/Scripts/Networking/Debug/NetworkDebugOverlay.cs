@@ -143,17 +143,40 @@ namespace WildBunch.Networking.Debug_Overlay
 
             if (!SteamLobbyManager.IsInLobby && !NetworkClient.isConnected && !NetworkServer.active)
             {
+                // Быстрый локальный тест на 1 ПК
+                GUILayout.Label("<b>Локальный тест (без Steam / 1 ПК):</b>", m_HeaderStyle);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("Local Host (127.0.0.1)"))
+                {
+                    if (NetworkSessionManager.Instance != null)
+                    {
+                        NetworkSessionManager.Instance.StartLocalHost();
+                    }
+                }
+                if (GUILayout.Button("Подключиться (127.0.0.1)"))
+                {
+                    if (NetworkSessionManager.Instance != null)
+                    {
+                        NetworkSessionManager.Instance.ConnectLocalClient();
+                    }
+                }
+                GUILayout.EndHorizontal();
+
+                GUILayout.Space(6);
+                GUILayout.Label("<b>Сетевая игра через Steam (Spacewar):</b>", m_HeaderStyle);
                 if (GUILayout.Button("Create Steam Lobby (Friends Only)"))
                 {
+                    if (NetworkSessionManager.Instance != null) NetworkSessionManager.Instance.SwitchToSteamMode();
                     SteamLobbyManager.Instance.CreateLobby(true);
                 }
 
                 if (GUILayout.Button("Create Steam Lobby (Public)"))
                 {
+                    if (NetworkSessionManager.Instance != null) NetworkSessionManager.Instance.SwitchToSteamMode();
                     SteamLobbyManager.Instance.CreateLobby(false);
                 }
 
-                GUILayout.Space(8);
+                GUILayout.Space(6);
                 GUILayout.Label("Join by Steam Lobby ID:", m_HeaderStyle);
                 GUILayout.BeginHorizontal();
                 m_InputLobbyId = GUILayout.TextField(m_InputLobbyId);
@@ -165,6 +188,7 @@ namespace WildBunch.Networking.Debug_Overlay
                 {
                     if (ulong.TryParse(m_InputLobbyId, out ulong lobbyIdNum) && lobbyIdNum > 0)
                     {
+                        if (NetworkSessionManager.Instance != null) NetworkSessionManager.Instance.SwitchToSteamMode();
                         SteamLobbyManager.Instance.JoinLobby(new CSteamID(lobbyIdNum));
                     }
                 }
@@ -191,9 +215,24 @@ namespace WildBunch.Networking.Debug_Overlay
                     }
                 }
 
-                if (GUILayout.Button("Leave Lobby & Disconnect"))
+                if (GUILayout.Button("Disconnect / Отключиться"))
                 {
-                    SteamLobbyManager.Instance.LeaveLobby();
+                    if (SteamLobbyManager.IsInLobby)
+                    {
+                        SteamLobbyManager.Instance.LeaveLobby();
+                    }
+                    if (NetworkServer.active && NetworkClient.isConnected)
+                    {
+                        NetworkManager.singleton.StopHost();
+                    }
+                    else if (NetworkClient.isConnected)
+                    {
+                        NetworkManager.singleton.StopClient();
+                    }
+                    else if (NetworkServer.active)
+                    {
+                        NetworkManager.singleton.StopServer();
+                    }
                 }
             }
 

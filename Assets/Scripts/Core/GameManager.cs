@@ -233,7 +233,27 @@ public class GameManager : MonoBehaviour
         // Применяем параметры из досье
         heistTimer = Mathf.Max(300, selectedDossier.timeLimit);
         
-        // Запускаем генерацию и телепортацию
+        // В сетевом режиме хост рассылает синхронизацию всем клиентам
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            int dossierIndex = 0;
+            if (bankDossiers != null)
+            {
+                for (int i = 0; i < bankDossiers.Length; i++)
+                {
+                    if (bankDossiers[i] == selectedDossier)
+                    {
+                        dossierIndex = i;
+                        break;
+                    }
+                }
+            }
+            int seed = Random.Range(100000, 9999999);
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcStartHeistOperation(seed, dossierIndex, heistTimer);
+            return;
+        }
+
+        // Запускаем генерацию и телепортацию (одиночный режим)
         if (activeOperationPreset != null)
         {
             StartCoroutine(HeistLoadingRoutine(activeOperationPreset));
@@ -254,7 +274,7 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    private IEnumerator HeistLoadingRoutine(LevelPreset preset)
+    public IEnumerator HeistLoadingRoutine(LevelPreset preset)
     {
         if (heistUI != null) heistUI.ShowLoadingScreen();
 
@@ -445,6 +465,10 @@ public class GameManager : MonoBehaviour
         if (levelGenerator != null)
         {
             levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
         }
 
         isInLobby = true;
@@ -491,7 +515,14 @@ public class GameManager : MonoBehaviour
         // Спасение снаряжения, оставленного в зоне улицы / фургона
         RecoverStreetEquipmentToStorage();
 
-        if (levelGenerator != null) levelGenerator.ClearLevel();
+        if (levelGenerator != null)
+        {
+            levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
+        }
 
         BagTool bag = GetHeldBag();
         if (bag != null)
@@ -552,7 +583,14 @@ public class GameManager : MonoBehaviour
         // Спасение снаряжения, оставленного в зоне улицы / фургона
         RecoverStreetEquipmentToStorage();
 
-        if (levelGenerator != null) levelGenerator.ClearLevel();
+        if (levelGenerator != null)
+        {
+            levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
+        }
         if (PlayerInventory.Instance != null)
         {
             // Если игрок умер на улице (возле фургона), его инвентарь спасается в Хранилище вылазки (машину)

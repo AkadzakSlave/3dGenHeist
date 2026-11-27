@@ -114,6 +114,53 @@ namespace WildBunch.Networking.World
             }
         }
 
+        [ClientRpc]
+        public void RpcStartHeistOperation(int seed, int dossierIndex, float timer)
+        {
+            Debug.Log($"[NetworkWorldState] RpcStartHeistOperation received. Seed={seed}, DossierIndex={dossierIndex}, Timer={timer}");
+
+            if (GameManager.Instance == null) return;
+
+            // 1. Устанавливаем таймер
+            GameManager.Instance.heistTimer = timer;
+
+            // 2. Устанавливаем досье на клиенте (если еще не выбрано)
+            if (GameManager.Instance.bankDossiers != null && dossierIndex >= 0 && dossierIndex < GameManager.Instance.bankDossiers.Length)
+            {
+                GameManager.Instance.selectedDossier = GameManager.Instance.bankDossiers[dossierIndex];
+            }
+
+            // 3. Устанавливаем сид для детерминированной генерации банка
+            if (LevelGenerator.Instance != null)
+            {
+                LevelGenerator.Instance.SetSeed(seed);
+            }
+            Random.InitState(seed);
+
+            // 4. Если на клиенте activeOperationPreset еще не выставлен, берем fallback из LevelGenerator
+            LevelPreset preset = GameManager.Instance.activeOperationPreset;
+            if (preset == null && LevelGenerator.Instance != null)
+            {
+                preset = LevelGenerator.Instance.activePreset;
+                GameManager.Instance.activeOperationPreset = preset;
+            }
+
+            if (preset != null)
+            {
+                GameManager.Instance.StartCoroutine(GameManager.Instance.HeistLoadingRoutine(preset));
+            }
+        }
+
+        [ClientRpc]
+        public void RpcClearLevel()
+        {
+            Debug.Log("[NetworkWorldState] RpcClearLevel received. Clearing procedural level...");
+            if (LevelGenerator.Instance != null)
+            {
+                LevelGenerator.Instance.ClearLevel();
+            }
+        }
+
         [Command(requiresAuthority = false)]
         public void CmdDamageWallAtPosition(Vector3 wallPos, int damage)
         {

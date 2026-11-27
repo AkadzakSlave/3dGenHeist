@@ -6,72 +6,96 @@ using WildBunch.Networking.Players;
 
 namespace WildBunch.Networking.Editor
 {
-    [InitializeOnLoad]
     public static class NetworkPrefabGenerator
     {
-        private const string SourcePrefabPath = "Assets/Prefabs/Player.prefab";
+        private const string SourcePrefabPath = "Assets/Prefabs/PlayerModel 1.prefab";
         private const string TargetPrefabPath = "Assets/Resources/NetworkPlayer.prefab";
 
-        static NetworkPrefabGenerator()
-        {
-            EditorApplication.delayCall += EnsureNetworkPlayerPrefab;
-        }
-
         [MenuItem("Tools/Wild Bunch/Generate Network Player Prefab")]
-        public static void EnsureNetworkPlayerPrefab()
+        public static void GenerateFreshNetworkPlayerPrefab()
         {
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(TargetPrefabPath) != null)
-            {
-                // Already generated
-                return;
-            }
-
-            GameObject sourcePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePrefabPath);
-            if (sourcePrefab == null)
-            {
-                Debug.LogWarning($"[NetworkPrefabGenerator] Source prefab not found at {SourcePrefabPath}");
-                return;
-            }
-
-            // Instantiate temporary instance in editor
-            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(sourcePrefab);
-            instance.name = "NetworkPlayer";
-
-            // Add Network components if missing
-            if (instance.GetComponent<NetworkIdentity>() == null)
-            {
-                instance.AddComponent<NetworkIdentity>();
-            }
-
-            if (instance.GetComponent<NetworkTransformReliable>() == null)
-            {
-                NetworkTransformReliable netTransform = instance.AddComponent<NetworkTransformReliable>();
-                netTransform.syncDirection = SyncDirection.ClientToServer; // Local player controls their own movement
-            }
-
-            if (instance.GetComponent<NetworkPlayerIdentity>() == null)
-            {
-                instance.AddComponent<NetworkPlayerIdentity>();
-            }
-
-            if (instance.GetComponent<NetworkItemSync>() == null)
-            {
-                instance.AddComponent<NetworkItemSync>();
-            }
-
-            // Save as new prefab in Resources
             if (!AssetDatabase.IsValidFolder("Assets/Resources"))
             {
                 AssetDatabase.CreateFolder("Assets", "Resources");
             }
 
-            PrefabUtility.SaveAsPrefabAsset(instance, TargetPrefabPath);
-            Object.DestroyImmediate(instance);
+            // 1. Delete old target if exists
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(TargetPrefabPath) != null)
+            {
+                AssetDatabase.DeleteAsset(TargetPrefabPath);
+            }
+
+            // 2. Copy source prefab to target
+            bool copied = AssetDatabase.CopyAsset(SourcePrefabPath, TargetPrefabPath);
+            if (!copied)
+            {
+                Debug.LogError($"[NetworkPrefabGenerator] Failed to copy {SourcePrefabPath} to {TargetPrefabPath}");
+                return;
+            }
+
+            AssetDatabase.ImportAsset(TargetPrefabPath, ImportAssetOptions.ForceUpdate);
+
+            // 3. Modify prefab contents using PrefabUtility.LoadPrefabContents
+            GameObject root = PrefabUtility.LoadPrefabContents(TargetPrefabPath);
+            try
+            {
+                root.name = "NetworkPlayer";
+
+                // Add NetworkIdentity
+                var netId = root.GetComponent<NetworkIdentity>();
+                if (netId == null) netId = root.AddComponent<NetworkIdentity>();
+
+                // Add NetworkTransformReliable
+                var netTransform = root.GetComponent<NetworkTransformReliable>();
+                if (netTransform == null) netTransform = root.AddComponent<NetworkTransformReliable>();
+                netTransform.syncDirection = SyncDirection.ClientToServer;
+                netTransform.target = root.transform;
+
+                // Add NetworkPlayerIdentity
+                var netPlayer = root.GetComponent<NetworkPlayerIdentity>();
+                if (netPlayer == null) netPlayer = root.AddComponent<NetworkPlayerIdentity>();
+
+                // Add NetworkItemSync
+                var itemSync = root.GetComponent<NetworkItemSync>();
+                if (itemSync == null) itemSync = root.AddComponent<NetworkItemSync>();
+
+                // Ensure PlayerBodyVisibility exists
+                var bodyVis = root.GetComponent<PlayerBodyVisibility>();
+                if (bodyVis == null) bodyVis = root.AddComponent<PlayerBodyVisibility>();
+
+                PrefabUtility.SaveAsPrefabAsset(root, TargetPrefabPath);
+                Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} with full gangster model!");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+        }
 
-            Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} for co-op!");
+        [MenuItem("Tools/Wild Bunch/Build Standalone")]
+        public static void BuildStandalone()
+        {
+            GenerateFreshNetworkPlayerPrefab();
+
+            string[] scenes = new string[] { "Assets/Scenes/SampleScene.unity" };
+            string buildPath = "Builds/WildBunch.exe";
+
+            BuildPlayerOptions buildPlayerOptions = new BuildPlayerOptions
+            {
+                scenes = scenes,
+                locationPathName = buildPath,
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None
+            };
+
+            var report = BuildPipeline.BuildPlayer(buildPlayerOptions);
+            Debug.Log($"[Build] Result: {report.summary.result}, Total Errors: {report.summary.totalErrors}, Time: {report.summary.totalTime}");
+
+            string appIdPath = System.IO.Path.Combine("Builds", "steam_appid.txt");
+            System.IO.File.WriteAllText(appIdPath, "480\n");
         }
     }
 }

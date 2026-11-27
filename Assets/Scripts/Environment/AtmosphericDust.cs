@@ -122,7 +122,13 @@ public class AtmosphericDust : MonoBehaviour
             renderer.maxParticleSize = 0.15f;
             if (dustMaterial == null)
             {
+                dustMaterial = Resources.Load<Material>("M_AtmosphericDust");
+            }
+            if (dustMaterial == null)
+            {
                 var dustShader = Shader.Find("Heist/SoftDustParticle");
+                if (dustShader == null) dustShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                if (dustShader == null) dustShader = Shader.Find("Particles/Standard Unlit");
                 if (dustShader != null)
                 {
                     dustMaterial = new Material(dustShader);

@@ -70,6 +70,16 @@ namespace WildBunch.Networking.Players
             base.OnStartLocalPlayer();
             LocalPlayerInstance = this;
 
+            // Destroy any leftover offline player in the scene
+            PlayerMovement[] existingPms = FindObjectsByType<PlayerMovement>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            foreach (var pm in existingPms)
+            {
+                if (pm.gameObject != this.gameObject && pm.GetComponent<NetworkIdentity>() == null)
+                {
+                    Destroy(pm.gameObject);
+                }
+            }
+
             // Enable local control
             if (playerCamera != null) playerCamera.enabled = true;
             if (audioListener != null) audioListener.enabled = true;
@@ -77,11 +87,23 @@ namespace WildBunch.Networking.Players
             if (playerCameraController != null) playerCameraController.enabled = true;
             if (playerInteraction != null) playerInteraction.enabled = true;
 
-            // Ensure proper body shadow/mesh visibility
+            // Ensure proper body shadow/mesh visibility (hide from own first-person camera)
             PlayerBodyVisibility bodyVis = GetComponent<PlayerBodyVisibility>();
             if (bodyVis != null)
             {
                 bodyVis.SetLocalPlayer(true);
+            }
+
+            // Update GameManager references to local player
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.playerTransform = transform;
+                GameManager.Instance.playerController = GetComponent<CharacterController>();
+                PlayerHealth myHealth = GetComponent<PlayerHealth>();
+                if (myHealth != null)
+                {
+                    GameManager.Instance.RegisterPlayerHealth(myHealth);
+                }
             }
 
             // Send local identity to server
@@ -107,7 +129,11 @@ namespace WildBunch.Networking.Players
                 if (playerCameraController != null) playerCameraController.enabled = false;
                 if (playerInteraction != null) playerInteraction.enabled = false;
 
-                // Ensure remote body mesh is visible
+                // Disable CharacterController on remote proxy to avoid collision fights with local controller
+                CharacterController cc = GetComponent<CharacterController>();
+                if (cc != null) cc.enabled = false;
+
+                // Ensure remote body mesh is fully visible with all animations
                 PlayerBodyVisibility remoteBodyVis = GetComponent<PlayerBodyVisibility>();
                 if (remoteBodyVis != null)
                 {

@@ -18,6 +18,9 @@ namespace WildBunch.Networking.Core
 
         public static int ConnectedPlayerCount { get; private set; }
 
+        public static FizzySteamworks SteamTransport { get; private set; }
+        public static kcp2k.KcpTransport LocalTransport { get; private set; }
+
         private readonly List<NetworkPlayerIdentity> m_RegisteredPlayers = new List<NetworkPlayerIdentity>();
         public IReadOnlyList<NetworkPlayerIdentity> RegisteredPlayers => m_RegisteredPlayers;
 
@@ -29,12 +32,15 @@ namespace WildBunch.Networking.Core
             GameObject mgrObj = new GameObject("[NetworkSessionManager]");
             DontDestroyOnLoad(mgrObj);
 
-            // Attach FizzySteamworks transport
-            FizzySteamworks transport = mgrObj.AddComponent<FizzySteamworks>();
-            Transport.active = transport;
+            // Attach FizzySteamworks (for Steam P2P) and KcpTransport (for local 127.0.0.1 testing)
+            SteamTransport = mgrObj.AddComponent<FizzySteamworks>();
+            LocalTransport = mgrObj.AddComponent<kcp2k.KcpTransport>();
+            LocalTransport.Port = 7777;
+
+            Transport.active = SteamTransport;
 
             NetworkSessionManager netMgr = mgrObj.AddComponent<NetworkSessionManager>();
-            netMgr.transport = transport;
+            netMgr.transport = SteamTransport;
 
             // Load default network player prefab from Resources
             GameObject playerPrefab = Resources.Load<GameObject>("NetworkPlayer");
@@ -66,6 +72,51 @@ namespace WildBunch.Networking.Core
             if (Debug_Overlay.NetworkDebugOverlay.Instance == null)
             {
                 mgrObj.AddComponent<Debug_Overlay.NetworkDebugOverlay>();
+            }
+        }
+
+        public void StartLocalHost(ushort port = 7777)
+        {
+            if (NetworkServer.active || NetworkClient.active)
+            {
+                StopHost();
+            }
+
+            if (LocalTransport != null)
+            {
+                LocalTransport.Port = port;
+                transport = LocalTransport;
+                Transport.active = LocalTransport;
+            }
+            networkAddress = "127.0.0.1";
+            StartHost();
+            Debug.Log($"[NetworkSessionManager] Started Local Host on 127.0.0.1:{port}");
+        }
+
+        public void ConnectLocalClient(string host = "127.0.0.1", ushort port = 7777)
+        {
+            if (NetworkServer.active || NetworkClient.active)
+            {
+                StopClient();
+            }
+
+            if (LocalTransport != null)
+            {
+                LocalTransport.Port = port;
+                transport = LocalTransport;
+                Transport.active = LocalTransport;
+            }
+            networkAddress = host;
+            StartClient();
+            Debug.Log($"[NetworkSessionManager] Connecting to Local Host on {host}:{port}...");
+        }
+
+        public void SwitchToSteamMode()
+        {
+            if (SteamTransport != null)
+            {
+                transport = SteamTransport;
+                Transport.active = SteamTransport;
             }
         }
 
@@ -131,86 +182,56 @@ namespace WildBunch.Networking.Core
 
         public override void OnServerAddPlayer(NetworkConnectionToClient conn)
         {
-            // 1. ДЛЯ ХОСТА (conn.connectionId == 0) — СОХРАНЯЕМ ТЕКУЩЕГО ИГРОКА, НИКУДА НЕ ТЕЛЕПОРТИРУЕМ!
+            Vector3 spawnPosition = Vector3.zero;
+            Quaternion spawnRotation = Quaternion.identity;
+
             if (conn.connectionId == 0)
             {
+                // Для ХОСТА: заменяем оффлайн-игрока на полноценный сетевой префаб с сохранением точной позиции
                 PlayerMovement existingPlayer = FindAnyObjectByType<PlayerMovement>();
                 if (existingPlayer != null)
                 {
-                    NetworkIdentity netId = existingPlayer.GetComponent<NetworkIdentity>();
-                    if (netId == null)
-                    {
-                        netId = existingPlayer.gameObject.AddComponent<NetworkIdentity>();
-                    }
-
-                    if (existingPlayer.GetComponent<NetworkTransformReliable>() == null)
-                    {
-                        var nt = existingPlayer.gameObject.AddComponent<NetworkTransformReliable>();
-                        nt.syncDirection = SyncDirection.ClientToServer;
-                    }
-
-                    if (existingPlayer.GetComponent<NetworkPlayerIdentity>() == null)
-                    {
-                        existingPlayer.gameObject.AddComponent<NetworkPlayerIdentity>();
-                    }
-
-                    if (existingPlayer.GetComponent<NetworkItemSync>() == null)
-                    {
-                        existingPlayer.gameObject.AddComponent<NetworkItemSync>();
-                    }
-
-                    NetworkServer.AddPlayerForConnection(conn, existingPlayer.gameObject);
-
-                    NetworkPlayerIdentity hostIdentity = existingPlayer.GetComponent<NetworkPlayerIdentity>();
-                    if (hostIdentity != null && !m_RegisteredPlayers.Contains(hostIdentity))
-                    {
-                        m_RegisteredPlayers.Add(hostIdentity);
-                    }
-
-                    Debug.Log($"[NetworkSessionManager] Host player attached to existing scene object at {existingPlayer.transform.position}. Position preserved!");
-                    return;
+                    spawnPosition = existingPlayer.transform.position;
+                    spawnRotation = existingPlayer.transform.rotation;
+                    Destroy(existingPlayer.gameObject);
                 }
-            }
-
-            // 2. ДЛЯ КЛИЕНТОВ (conn.connectionId != 0) — СПАВНИМ НА ТОЧКЕ СПАВНА СО СМЕЩЕНИЕМ!
-            Transform startPos = GetStartPosition();
-            Vector3 spawnPosition = Vector3.zero;
-            Quaternion spawnRotation = Quaternion.identity;
-            bool foundSpawn = false;
-
-            if (startPos != null)
-            {
-                spawnPosition = startPos.position;
-                spawnRotation = startPos.rotation;
-                foundSpawn = true;
-            }
-
-            if (!foundSpawn && GameManager.Instance != null)
-            {
-                if (GameManager.Instance.isInLobby && GameManager.Instance.lobbySpawnPoint != null)
-                {
-                    spawnPosition = GameManager.Instance.lobbySpawnPoint.position;
-                    spawnRotation = GameManager.Instance.lobbySpawnPoint.rotation;
-                    foundSpawn = true;
-                }
-                else if (GameManager.Instance.motelSpawnPoint != null)
+                else if (GameManager.Instance != null && GameManager.Instance.motelSpawnPoint != null)
                 {
                     spawnPosition = GameManager.Instance.motelSpawnPoint.position;
                     spawnRotation = GameManager.Instance.motelSpawnPoint.rotation;
-                    foundSpawn = true;
-                }
-                else if (GameManager.Instance.playerTransform != null)
-                {
-                    spawnPosition = GameManager.Instance.playerTransform.position;
-                    spawnRotation = GameManager.Instance.playerTransform.rotation;
-                    foundSpawn = true;
                 }
             }
+            else
+            {
+                // Для КЛИЕНТОВ: спавним около точки спавна мотеля/лобби со смещением
+                if (GameManager.Instance != null)
+                {
+                    if (GameManager.Instance.isInLobby && GameManager.Instance.lobbySpawnPoint != null)
+                    {
+                        spawnPosition = GameManager.Instance.lobbySpawnPoint.position;
+                        spawnRotation = GameManager.Instance.lobbySpawnPoint.rotation;
+                    }
+                    else if (GameManager.Instance.motelSpawnPoint != null)
+                    {
+                        spawnPosition = GameManager.Instance.motelSpawnPoint.position;
+                        spawnRotation = GameManager.Instance.motelSpawnPoint.rotation;
+                    }
+                    else if (GameManager.Instance.playerTransform != null)
+                    {
+                        spawnPosition = GameManager.Instance.playerTransform.position;
+                        spawnRotation = GameManager.Instance.playerTransform.rotation;
+                    }
+                }
 
-            // Смещение для подключающихся тиммейтов вокруг точки спавна (+1.5м в сторону и чуть приподнято на 0.1м над полом)
-            int clientIndex = numPlayers;
-            Vector3 offset = new Vector3((clientIndex % 2 == 0 ? 1.5f : -1.5f) * ((clientIndex + 1) / 2), 0.15f, -1.0f);
-            spawnPosition += offset;
+                int clientIndex = numPlayers;
+                Vector3 offset = new Vector3((clientIndex % 2 == 0 ? 1.5f : -1.5f) * ((clientIndex + 1) / 2), 0.05f, -1.0f);
+                spawnPosition += offset;
+            }
+
+            if (playerPrefab == null)
+            {
+                playerPrefab = Resources.Load<GameObject>("NetworkPlayer");
+            }
 
             GameObject playerObj = Instantiate(playerPrefab, spawnPosition, spawnRotation);
 
@@ -223,12 +244,12 @@ namespace WildBunch.Networking.Core
             NetworkServer.AddPlayerForConnection(conn, playerObj);
 
             NetworkPlayerIdentity netPlayer = playerObj.GetComponent<NetworkPlayerIdentity>();
-            if (netPlayer != null)
+            if (netPlayer != null && !m_RegisteredPlayers.Contains(netPlayer))
             {
                 m_RegisteredPlayers.Add(netPlayer);
             }
 
-            Debug.Log($"[NetworkSessionManager] Client player spawned for connId={conn.connectionId} at {spawnPosition}");
+            Debug.Log($"[NetworkSessionManager] Player spawned for connId={conn.connectionId} at {spawnPosition}");
         }
 
         public override void OnClientConnect()
