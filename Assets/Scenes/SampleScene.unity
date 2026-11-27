@@ -27334,6 +27334,10 @@ PrefabInstance:
       propertyPath: enableNoirComicEffect
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 3672215289956704364, guid: 31e6ef9c278db9440acb80bb41d5c832, type: 3}
+      propertyPath: sceneId
+      value: 127311111
+      objectReference: {fileID: 0}
     - target: {fileID: 3720123384455130160, guid: 31e6ef9c278db9440acb80bb41d5c832, type: 3}
       propertyPath: animator
       value: 
