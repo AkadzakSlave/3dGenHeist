@@ -247,6 +247,7 @@ public class PlayerCamera : MonoBehaviour
         if (DonResultUI.Instance != null && DonResultUI.Instance.isOpen) return true;
         if (DossierSelectionUI.Instance != null && DossierSelectionUI.Instance.IsDossierOpen) return true;
         if (MapSelectionUI.Instance != null && MapSelectionUI.Instance.IsMapOpen) return true;
+        if (WildBunch.Networking.Debug_Overlay.NetworkDebugOverlay.IsOverlayOpen) return true;
         return false;
     }
 

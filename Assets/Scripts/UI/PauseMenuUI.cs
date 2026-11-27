@@ -20,11 +20,11 @@ public class PauseMenuUI : MonoBehaviour
     [Tooltip("Позиция плажки относительно центра экрана (увеличьте X, чтобы сдвинуть правее)")]
     public Vector2 controlsPlatePosition = new Vector2(540f, 0f);
     [Tooltip("Размер плажки управления (ширина, высота)")]
-    public Vector2 controlsPlateSize = new Vector2(400f, 570f);
+    public Vector2 controlsPlateSize = new Vector2(460f, 740f);
     [Tooltip("Размер шрифта содержимого")]
-    public float controlsPlateFontSize = 13f;
+    public float controlsPlateFontSize = 11.5f;
     [Tooltip("Межстрочный интервал")]
-    public float controlsPlateLineSpacing = 6f;
+    public float controlsPlateLineSpacing = 2f;
 
     [Header("Controls Plate Warm Colors (Стилистика ограбления)")]
     [Tooltip("Глубокий тёмный тёплый фон (эспрессо/уголь)")]
@@ -447,21 +447,36 @@ public class PauseMenuUI : MonoBehaviour
                 string pauseHex = ColorUtility.ToHtmlStringRGB(actionPauseColor);
 
                 cont.text =
+                    $"<b><color=#{goldHex}>ОСНОВНОЕ УПРАВЛЕНИЕ</color></b>\n" +
                     $"<color=#{goldHex}><b>[W, A, S, D]</b></color>  —  Передвижение\n" +
                     $"<color=#{goldHex}><b>[Shift]</b></color>  —  Спринт / Бег\n" +
                     $"<color=#{goldHex}><b>[Пробел]</b></color>  —  Прыжок\n" +
                     $"<color=#{goldHex}><b>[C / Ctrl]</b></color>  —  Присесть\n" +
-                    $"<color=#{goldHex}><b>[ЛКМ]</b></color>  —  Огонь / Использовать предмет\n" +
+                    $"<color=#{goldHex}><b>[ЛКМ]</b></color>  —  Огонь / Использовать\n" +
                     $"<color=#{goldHex}><b>[ПКМ]</b></color>  —  Прицеливание\n" +
                     $"<color=#{goldHex}><b>[R]</b></color>  —  Перезарядка оружия\n" +
                     $"<color=#{goldHex}><b>[1, 2, 3]</b></color>  —  Слоты снаряжения\n" +
-                    $"<color=#{orangeHex}><b>[E (зажатие)]</b></color>  —  Взлом сейфа / Выгрузка / Действие\n" +
+                    $"<color=#{orangeHex}><b>[E (зажатие)]</b></color>  —  Взлом / Выгрузка / Действие\n" +
                     $"<color=#{goldHex}><b>[Q]</b></color>  —  Бросить предмет в руках\n" +
                     $"<color=#{goldHex}><b>[G]</b></color>  —  Сбросить сумку с лутом\n" +
                     $"<color=#{goldHex}><b>[F]</b></color>  —  Фонарик (вкл / выкл)\n" +
                     $"<color=#{mapHex}><b>[M]</b></color>  —  Миникарта (по умолч. выкл)\n" +
-                    $"<color=#{goldHex}><b>[F8]</b></color>  —  Статусы охраны над головой\n" +
-                    $"<color=#{pauseHex}><b>[ESC / P]</b></color>  —  Пауза";
+                    $"<color=#{pauseHex}><b>[ESC / P]</b></color>  —  Пауза\n\n" +
+                    $"<b><color=#{goldHex}>ДЕЙСТВИЯ И КАМЕРА</color></b>\n" +
+                    $"<color=#{goldHex}><b>[H / I]</b></color>  —  Осмотр оружия\n" +
+                    $"<color=#{goldHex}><b>[B]</b></color>  —  Магазин / Склад (в лобби)\n" +
+                    $"<color=#{goldHex}><b>[F5]</b></color>  —  Вид от 3-го / 1-го лица\n" +
+                    $"<color=#{goldHex}><b>[V]</b></color>  —  Режим удержания предмета\n\n" +
+                    $"<b><color=#5ce1e6>СЕТЬ И КООПЕРАТИВ</color></b>\n" +
+                    $"<color=#5ce1e6><b>[F9 / F8]</b></color>  —  Сетевое меню / Лобби Steam\n\n" +
+                    $"<b><color=#7ed957>ОТЛАДКА И ТЕСТЫ</color></b>\n" +
+                    $"<color=#7ed957><b>[F1 / +]</b></color>  —  Чит: +$1000 к балансу\n" +
+                    $"<color=#7ed957><b>[F2]</b></color>  —  Метки лута на миникарте\n" +
+                    $"<color=#7ed957><b>[F3]</b></color>  —  Отладочный HUD / Статистика\n" +
+                    $"<color=#7ed957><b>[F4]</b></color>  —  Метки врагов на миникарте\n" +
+                    $"<color=#7ed957><b>[F6]</b></color>  —  Вызов волны полиции (штурм)\n" +
+                    $"<color=#7ed957><b>[F7]</b></color>  —  Вызов патруля охраны\n" +
+                    $"<color=#7ed957><b>[F8]</b></color>  —  Статусы охраны над головой";
             }
         }
     }

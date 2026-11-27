@@ -16,11 +16,12 @@ namespace WildBunch.Networking.Debug_Overlay
     public class NetworkDebugOverlay : MonoBehaviour
     {
         public static NetworkDebugOverlay Instance { get; private set; }
+        public static bool IsOverlayOpen => Instance != null && Instance.showOverlay;
 
         [SerializeField] private bool showOverlay = false;
-        [SerializeField] private KeyCode toggleKey = KeyCode.F8;
+        [SerializeField] private KeyCode toggleKey = KeyCode.F9;
 
-        private Rect m_WindowRect = new Rect(20, 20, 360, 480);
+        private Rect m_WindowRect = new Rect(20, 20, 380, 520);
         private GUIStyle m_HeaderStyle;
         private GUIStyle m_BoxStyle;
 
@@ -38,9 +39,32 @@ namespace WildBunch.Networking.Debug_Overlay
 
         private void Update()
         {
-            if (Input.GetKeyDown(toggleKey))
+            bool togglePressed = false;
+
+            // Поддержка New Input System (основная система ввода проекта)
+            if (UnityEngine.InputSystem.Keyboard.current != null)
+            {
+                if (UnityEngine.InputSystem.Keyboard.current.f9Key.wasPressedThisFrame ||
+                    UnityEngine.InputSystem.Keyboard.current.f8Key.wasPressedThisFrame)
+                {
+                    togglePressed = true;
+                }
+            }
+
+            // Fallback для устаревшей системы ввода
+            if (!togglePressed && Input.GetKeyDown(toggleKey))
+            {
+                togglePressed = true;
+            }
+
+            if (togglePressed)
             {
                 showOverlay = !showOverlay;
+                if (showOverlay)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
             }
         }
 
@@ -49,7 +73,7 @@ namespace WildBunch.Networking.Debug_Overlay
             if (!showOverlay) return;
 
             InitStyles();
-            m_WindowRect = GUI.Window(9999, m_WindowRect, DrawWindow, "Wild Bunch — Network Co-op Debug [F8]");
+            m_WindowRect = GUI.Window(9999, m_WindowRect, DrawWindow, "Wild Bunch — Сетевое кооп-меню [F9 / F8]");
         }
 
         private void InitStyles()
