@@ -56,16 +56,17 @@ namespace WildBunch.Networking.Core
             netMgr.autoCreatePlayer = true;
             netMgr.dontDestroyOnLoad = true;
 
+            // Register NetworkWorldState prefab in spawnPrefabs so clients replicate it
+            GameObject worldStatePrefab = Resources.Load<GameObject>("NetworkWorldState");
+            if (worldStatePrefab != null && !netMgr.spawnPrefabs.Contains(worldStatePrefab))
+            {
+                netMgr.spawnPrefabs.Add(worldStatePrefab);
+            }
+
             // Also attach SteamLobbyManager
             if (Lobby.SteamLobbyManager.Instance == null)
             {
                 mgrObj.AddComponent<Lobby.SteamLobbyManager>();
-            }
-
-            // Also attach NetworkWorldState
-            if (World.NetworkWorldState.Instance == null)
-            {
-                mgrObj.AddComponent<World.NetworkWorldState>();
             }
 
             // Also attach NetworkDebugOverlay
@@ -146,6 +147,22 @@ namespace WildBunch.Networking.Core
             Debug.Log("[NetworkSessionManager] Network Server started on host.");
             m_RegisteredPlayers.Clear();
             ConnectedPlayerCount = 0;
+
+            // Spawn authoritative NetworkWorldState
+            if (World.NetworkWorldState.Instance == null)
+            {
+                GameObject worldStatePrefab = Resources.Load<GameObject>("NetworkWorldState");
+                if (worldStatePrefab != null)
+                {
+                    GameObject wsObj = Instantiate(worldStatePrefab);
+                    NetworkServer.Spawn(wsObj);
+                    Debug.Log("[NetworkSessionManager] Authoritative NetworkWorldState spawned.");
+                }
+                else
+                {
+                    Debug.LogWarning("[NetworkSessionManager] NetworkWorldState prefab not found in Resources. Will be spawned when available.");
+                }
+            }
         }
 
         public override void OnStopServer()
@@ -154,6 +171,11 @@ namespace WildBunch.Networking.Core
             Debug.Log("[NetworkSessionManager] Network Server stopped.");
             m_RegisteredPlayers.Clear();
             ConnectedPlayerCount = 0;
+
+            if (World.NetworkWorldState.Instance != null)
+            {
+                NetworkServer.Destroy(World.NetworkWorldState.Instance.gameObject);
+            }
         }
 
         public override void OnServerConnect(NetworkConnectionToClient conn)
@@ -203,10 +225,15 @@ namespace WildBunch.Networking.Core
             }
             else
             {
-                // Для КЛИЕНТОВ: спавним около точки спавна мотеля/лобби со смещением
+                // Для КЛИЕНТОВ: спавним около точки спавна мотеля/лобби/банка со смещением
                 if (GameManager.Instance != null)
                 {
-                    if (GameManager.Instance.isInLobby && GameManager.Instance.lobbySpawnPoint != null)
+                    if (GameManager.Instance.isHeistActive && LevelGenerator.Instance != null && LevelGenerator.Instance.vanSpawnPoint != null)
+                    {
+                        spawnPosition = LevelGenerator.Instance.vanSpawnPoint.position + Vector3.up * 1.5f;
+                        spawnRotation = LevelGenerator.Instance.vanSpawnPoint.rotation;
+                    }
+                    else if (GameManager.Instance.isInLobby && GameManager.Instance.lobbySpawnPoint != null)
                     {
                         spawnPosition = GameManager.Instance.lobbySpawnPoint.position;
                         spawnRotation = GameManager.Instance.lobbySpawnPoint.rotation;
@@ -224,8 +251,14 @@ namespace WildBunch.Networking.Core
                 }
 
                 int clientIndex = numPlayers;
-                Vector3 offset = new Vector3((clientIndex % 2 == 0 ? 1.5f : -1.5f) * ((clientIndex + 1) / 2), 0.05f, -1.0f);
+                Vector3 offset = new Vector3((clientIndex % 2 == 0 ? 1.5f : -1.5f) * ((clientIndex + 1) / 2), 0.1f, -1.0f);
                 spawnPosition += offset;
+
+                // Защита от спавна под полом: лучом вниз корректируем Y
+                if (Physics.Raycast(spawnPosition + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 10f, LayerMask.GetMask("Default", "Ground", "Room"), QueryTriggerInteraction.Ignore))
+                {
+                    spawnPosition.y = hit.point.y + 0.1f;
+                }
             }
 
             if (playerPrefab == null)
@@ -234,6 +267,7 @@ namespace WildBunch.Networking.Core
             }
 
             GameObject playerObj = Instantiate(playerPrefab, spawnPosition, spawnRotation);
+            playerObj.transform.localScale = Vector3.one;
 
             CharacterController cc = playerObj.GetComponent<CharacterController>();
             if (cc != null) cc.enabled = false;

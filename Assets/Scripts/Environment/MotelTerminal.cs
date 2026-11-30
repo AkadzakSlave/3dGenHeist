@@ -4,6 +4,15 @@ public class MotelTerminal : MonoBehaviour, IInteractable
 {
     public void Interact()
     {
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdRequestProceedToHeist();
+                return;
+            }
+        }
+
         if (GameManager.Instance != null)
         {
             GameManager.Instance.ProceedToHeist();

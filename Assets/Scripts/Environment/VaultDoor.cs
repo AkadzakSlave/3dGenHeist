@@ -261,6 +261,30 @@ public class VaultDoor : MonoBehaviour, IInteractable
         isOpen = !isOpen;
         PlaySafeActionSound();
         PlaySound(creakSound != null ? creakSound : proceduralClickClip, 1.0f);
+
+        // Синхронизация открытия/закрытия двери
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdToggleVaultAtPosition(transform.position, isOpen);
+            }
+        }
+        else if (Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcToggleVaultAtPosition(transform.position, isOpen);
+            }
+        }
+    }
+
+    public void RemoteSetState(bool locked, bool open)
+    {
+        isLocked = locked;
+        isOpen = open;
+        PlaySafeActionSound();
+        PlaySound(creakSound != null ? creakSound : proceduralClickClip, 1.0f);
     }
 
     public string GetInteractText()
@@ -423,6 +447,22 @@ public class VaultDoor : MonoBehaviour, IInteractable
         if (HeistUI.Instance != null)
         {
             HeistUI.Instance.ShowNotification("ХРАНИЛИЩЕ ВСКРЫТО!", new Color(1f, 0.85f, 0.1f, 1f));
+        }
+
+        // Синхронизация вскрытия сейфа
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdUnlockVaultAtPosition(transform.position);
+            }
+        }
+        else if (Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcUnlockVaultAtPosition(transform.position);
+            }
         }
 
         // Включение тревоги при вскрытии хранилища

@@ -19,8 +19,16 @@ namespace WildBunch.Networking.Players
         [SyncVar(hook = nameof(OnPlayerNameChanged))]
         private string m_PlayerName = "Player";
 
+        [SyncVar(hook = nameof(OnHealthChanged))]
+        private int m_SyncHealth = 100;
+
+        [SyncVar(hook = nameof(OnDeadChanged))]
+        private bool m_SyncIsDead = false;
+
         public ulong SteamId => m_SteamId;
         public string PlayerName => m_PlayerName;
+        public int CurrentHealth => m_SyncHealth;
+        public bool IsDead => m_SyncIsDead;
 
         [Header("Components to isolate")]
         [SerializeField] private Camera playerCamera;
@@ -155,12 +163,27 @@ namespace WildBunch.Networking.Players
             nameplateObj.transform.localPosition = new Vector3(0, 2.1f, 0);
 
             m_Nameplate = nameplateObj.AddComponent<TextMesh>();
-            m_Nameplate.text = m_PlayerName;
             m_Nameplate.fontSize = 28;
             m_Nameplate.characterSize = 0.05f;
             m_Nameplate.alignment = TextAlignment.Center;
             m_Nameplate.anchor = TextAnchor.MiddleCenter;
             m_Nameplate.color = Color.white;
+            UpdateNameplateText();
+        }
+
+        private void UpdateNameplateText()
+        {
+            if (m_Nameplate == null) return;
+            if (m_SyncIsDead)
+            {
+                m_Nameplate.text = $"[DOWN] {m_PlayerName}";
+                m_Nameplate.color = new Color(1f, 0.25f, 0.25f, 1f);
+            }
+            else
+            {
+                m_Nameplate.text = $"{m_PlayerName} ({m_SyncHealth} HP)";
+                m_Nameplate.color = Color.white;
+            }
         }
 
         private void LateUpdate()
@@ -179,6 +202,76 @@ namespace WildBunch.Networking.Players
             m_PlayerName = string.IsNullOrEmpty(name) ? "Player" : name;
         }
 
+        [Server]
+        public void ServerApplyHealth(int hp, bool isDead)
+        {
+            m_SyncHealth = hp;
+            m_SyncIsDead = isDead;
+        }
+
+        [Command]
+        public void CmdRequestDamage(int damage)
+        {
+            PlayerHealth health = GetComponent<PlayerHealth>();
+            if (health != null && !health.isDead)
+            {
+                health.TakeDamage(damage);
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdRevivePlayer(uint targetNetId)
+        {
+            if (NetworkServer.spawned.TryGetValue(targetNetId, out NetworkIdentity targetIdentity) && targetIdentity != null)
+            {
+                PlayerHealth health = targetIdentity.GetComponent<PlayerHealth>();
+                if (health != null)
+                {
+                    health.Revive(false);
+                    NetworkPlayerIdentity netPlayer = targetIdentity.GetComponent<NetworkPlayerIdentity>();
+                    if (netPlayer != null)
+                    {
+                        netPlayer.ServerApplyHealth(health.currentHealth, false);
+                    }
+                }
+            }
+        }
+
+        private void OnHealthChanged(int oldHp, int newHp)
+        {
+            UpdateNameplateText();
+            PlayerHealth health = GetComponent<PlayerHealth>();
+            if (health != null)
+            {
+                health.currentHealth = newHp;
+                if (isLocalPlayer && GameManager.Instance != null && GameManager.Instance.heistUI != null)
+                {
+                    GameManager.Instance.heistUI.UpdateHealth(newHp, health.maxHealth);
+                }
+                if (newHp < oldHp)
+                {
+                    health.onDamaged?.Invoke();
+                }
+            }
+        }
+
+        private void OnDeadChanged(bool oldDead, bool newDead)
+        {
+            UpdateNameplateText();
+            PlayerHealth health = GetComponent<PlayerHealth>();
+            if (health != null)
+            {
+                if (newDead && !health.isDead)
+                {
+                    health.Die();
+                }
+                else if (!newDead && health.isDead)
+                {
+                    health.Revive(false);
+                }
+            }
+        }
+
         private void OnSteamIdChanged(ulong oldId, ulong newId)
         {
             m_SteamId = newId;
@@ -187,10 +280,7 @@ namespace WildBunch.Networking.Players
         private void OnPlayerNameChanged(string oldName, string newName)
         {
             m_PlayerName = newName;
-            if (m_Nameplate != null)
-            {
-                m_Nameplate.text = newName;
-            }
+            UpdateNameplateText();
         }
 
         private void OnDestroy()

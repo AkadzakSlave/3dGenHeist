@@ -213,6 +213,10 @@ public class PlayerInteraction : MonoBehaviour
         {
             extractionZone.ProcessHoldInteraction(Time.deltaTime, isEKeyPressed);
         }
+        else if (cachedInteractable is PlayerHealth deadTeammate)
+        {
+            deadTeammate.ProcessHoldRevive(Time.deltaTime, isEKeyPressed, transform.position);
+        }
     }
 
     private void LateUpdate()

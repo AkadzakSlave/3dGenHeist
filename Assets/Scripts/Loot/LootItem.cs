@@ -115,6 +115,15 @@ public class LootItem : MonoBehaviour, IInteractable
                 }
                 
                 PlayPickUpSound();
+
+                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                {
+                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                    {
+                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdCollectLootAtPosition(transform.position);
+                    }
+                }
+
                 Destroy(gameObject);
             }
             else

@@ -141,6 +141,8 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    private float m_LastTimerSyncTime = 0f;
+
     private void Update()
     {
         if (isHeistActive && !isInLobby)
@@ -148,6 +150,15 @@ public class GameManager : MonoBehaviour
             if (heistTimer > 0)
             {
                 heistTimer -= Time.deltaTime;
+
+                if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    if (Time.time - m_LastTimerSyncTime >= 1.0f)
+                    {
+                        m_LastTimerSyncTime = Time.time;
+                        WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncTimer(heistTimer);
+                    }
+                }
             }
             else
             {
@@ -220,6 +231,12 @@ public class GameManager : MonoBehaviour
         selectedDossier = dossier;
         Debug.Log($"<color=cyan>[Truck] Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})</color>");
         onMoneyChanged?.Invoke();
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null && bankDossiers != null)
+        {
+            int idx = System.Array.IndexOf(bankDossiers, dossier);
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncDossier(idx);
+        }
     }
 
     public void ProceedToHeist()

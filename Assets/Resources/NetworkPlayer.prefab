@@ -3424,11 +3424,11 @@ GameObject:
   - component: {fileID: 4180986155629760432}
   - component: {fileID: 5587208239039230747}
   - component: {fileID: 1316934317074228223}
-  - component: {fileID: 8538207900825152417}
-  - component: {fileID: 5505783530129602330}
-  - component: {fileID: 4287777279810837125}
-  - component: {fileID: 7511381261540460943}
-  - component: {fileID: 7558131899095418561}
+  - component: {fileID: 6446147590090394808}
+  - component: {fileID: 4627662114118266226}
+  - component: {fileID: 6269983775039410834}
+  - component: {fileID: 900816999312605782}
+  - component: {fileID: 1139046082253278281}
   m_Layer: 2
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -3444,9 +3444,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1815555761724781130}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -10, y: 0, z: 1}
-  m_LocalScale: {x: 1.5, y: 1.5, z: 1.5}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 1
   m_Children:
   - {fileID: 2186213030102733252}
@@ -3660,6 +3660,7 @@ MonoBehaviour:
   maxHealth: 1000
   currentHealth: 1000
   isDead: 0
+  reviveDuration: 2.5
   onDamaged:
     m_PersistentCalls:
       m_Calls: []
@@ -3720,7 +3721,7 @@ CapsuleCollider:
   m_Height: 2
   m_Direction: 1
   m_Center: {x: 0, y: 1, z: 0}
---- !u!114 &8538207900825152417
+--- !u!114 &6446147590090394808
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3737,7 +3738,7 @@ MonoBehaviour:
   serverOnly: 0
   visibility: 0
   hasSpawned: 0
---- !u!114 &5505783530129602330
+--- !u!114 &4627662114118266226
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3772,7 +3773,7 @@ MonoBehaviour:
   rotationSensitivity: 0.01
   positionPrecision: 0.01
   scalePrecision: 0.01
---- !u!114 &4287777279810837125
+--- !u!114 &6269983775039410834
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3794,7 +3795,7 @@ MonoBehaviour:
   playerCameraController: {fileID: 0}
   playerInteraction: {fileID: 0}
   remoteBodyMesh: {fileID: 0}
---- !u!114 &7511381261540460943
+--- !u!114 &900816999312605782
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3815,7 +3816,7 @@ MonoBehaviour:
   playerCam: {fileID: 0}
   thirdPersonHammer: {fileID: 0}
   spineOrHeadBone: {fileID: 0}
---- !u!114 &7558131899095418561
+--- !u!114 &1139046082253278281
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

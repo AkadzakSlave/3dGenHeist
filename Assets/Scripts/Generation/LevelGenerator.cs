@@ -354,6 +354,9 @@ public class LevelGenerator : MonoBehaviour
                 yield return new WaitForEndOfFrame();
             }
 
+            // Гарантируем одинаковый детерминированный сид на хосте и всех клиентах даже при ретраях
+            Random.InitState(currentSeed + currentAttempt * 997);
+
             yield return StartCoroutine(BuildSimulation());
 
             int minR = 10;

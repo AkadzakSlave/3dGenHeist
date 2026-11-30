@@ -30,12 +30,20 @@ namespace WildBunch.Networking.World
         [SyncVar(hook = nameof(OnDepositedMoneyChanged))]
         private int m_DepositedMoney = 0;
 
+        [SyncVar(hook = nameof(OnHeistTimerChanged))]
+        private float m_NetworkHeistTimer = 300f;
+
+        [SyncVar(hook = nameof(OnSelectedDossierIndexChanged))]
+        private int m_SelectedDossierIndex = -1;
+
         public int LevelSeed => m_LevelSeed;
         public bool IsHeistActive => m_IsHeistActive;
         public int CurrentDay => m_CurrentDay;
         public int OperationTargetQuota => m_OperationTargetQuota;
         public int AccumulatedMoney => m_AccumulatedMoney;
         public int DepositedMoney => m_DepositedMoney;
+        public float NetworkHeistTimer => m_NetworkHeistTimer;
+        public int SelectedDossierIndex => m_SelectedDossierIndex;
 
         private void Awake()
         {
@@ -46,6 +54,19 @@ namespace WildBunch.Networking.World
             }
 
             Instance = this;
+            DontDestroyOnLoad(gameObject);
+        }
+
+        public override void OnStopServer()
+        {
+            base.OnStopServer();
+            if (Instance == this) Instance = null;
+        }
+
+        public override void OnStopClient()
+        {
+            base.OnStopClient();
+            if (Instance == this) Instance = null;
         }
 
         public override void OnStartServer()
@@ -237,6 +258,188 @@ namespace WildBunch.Networking.World
             m_OperationTargetQuota = quota;
             m_AccumulatedMoney = accumulated;
             m_DepositedMoney = deposited;
+        }
+
+        [Server]
+        public void ServerSyncTimer(float timer)
+        {
+            m_NetworkHeistTimer = timer;
+        }
+
+        [Server]
+        public void ServerSyncDossier(int index)
+        {
+            m_SelectedDossierIndex = index;
+        }
+
+        private void OnHeistTimerChanged(float oldTimer, float newTimer)
+        {
+            m_NetworkHeistTimer = newTimer;
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.heistTimer = newTimer;
+                if (GameManager.Instance.heistUI != null)
+                {
+                    GameManager.Instance.heistUI.UpdateUI();
+                }
+            }
+        }
+
+        private void OnSelectedDossierIndexChanged(int oldIdx, int newIdx)
+        {
+            m_SelectedDossierIndex = newIdx;
+            if (GameManager.Instance != null && GameManager.Instance.bankDossiers != null)
+            {
+                if (newIdx >= 0 && newIdx < GameManager.Instance.bankDossiers.Length)
+                {
+                    GameManager.Instance.selectedDossier = GameManager.Instance.bankDossiers[newIdx];
+                    Debug.Log($"[NetworkWorldState] Synced chosen dossier from host: {GameManager.Instance.selectedDossier.bankName}");
+                }
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdRequestProceedToHeist()
+        {
+            if (GameManager.Instance != null && GameManager.Instance.selectedDossier != null)
+            {
+                Debug.Log("[NetworkWorldState] Host received ProceedToHeist request from client.");
+                GameManager.Instance.ProceedToHeist();
+            }
+            else
+            {
+                Debug.LogWarning("[NetworkWorldState] Client requested heist, but host has not selected a dossier yet!");
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdRequestStartOperation()
+        {
+            if (GameManager.Instance != null && GameManager.Instance.isInLobby)
+            {
+                Debug.Log("[NetworkWorldState] Host received StartOperation request from client.");
+                LevelPreset defaultPreset = GameManager.Instance.activeOperationPreset;
+                if (defaultPreset == null && LevelGenerator.Instance != null)
+                {
+                    defaultPreset = LevelGenerator.Instance.activePreset;
+                }
+                if (defaultPreset != null)
+                {
+                    GameManager.Instance.StartOperation(defaultPreset);
+                }
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdUnlockVaultAtPosition(Vector3 pos)
+        {
+            VaultDoor vault = FindVaultNear(pos);
+            if (vault != null)
+            {
+                vault.isLocked = false;
+                vault.isOpen = true;
+            }
+            RpcUnlockVaultAtPosition(pos);
+        }
+
+        [ClientRpc]
+        public void RpcUnlockVaultAtPosition(Vector3 pos)
+        {
+            VaultDoor vault = FindVaultNear(pos);
+            if (vault != null)
+            {
+                vault.RemoteSetState(false, true);
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdToggleVaultAtPosition(Vector3 pos, bool open)
+        {
+            VaultDoor vault = FindVaultNear(pos);
+            if (vault != null)
+            {
+                vault.isOpen = open;
+            }
+            RpcToggleVaultAtPosition(pos, open);
+        }
+
+        [ClientRpc]
+        public void RpcToggleVaultAtPosition(Vector3 pos, bool open)
+        {
+            VaultDoor vault = FindVaultNear(pos);
+            if (vault != null)
+            {
+                vault.RemoteSetState(false, open);
+            }
+        }
+
+        private VaultDoor FindVaultNear(Vector3 pos)
+        {
+            VaultDoor[] vaults = FindObjectsByType<VaultDoor>(FindObjectsSortMode.None);
+            VaultDoor best = null;
+            float minD = 3.5f;
+
+            foreach (var v in vaults)
+            {
+                if (v == null) continue;
+                float d = Vector3.Distance(v.transform.position, pos);
+                if (d < minD)
+                {
+                    minD = d;
+                    best = v;
+                }
+            }
+
+            return best;
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdCollectLootAtPosition(Vector3 pos)
+        {
+            LootItem loot = FindLootNear(pos);
+            if (loot != null)
+            {
+                Destroy(loot.gameObject);
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.RecalculateMapLoot();
+                }
+            }
+            RpcDestroyLootAtPosition(pos);
+        }
+
+        [ClientRpc]
+        public void RpcDestroyLootAtPosition(Vector3 pos)
+        {
+            LootItem loot = FindLootNear(pos);
+            if (loot != null)
+            {
+                Destroy(loot.gameObject);
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.RecalculateMapLoot();
+                }
+            }
+        }
+
+        private LootItem FindLootNear(Vector3 pos)
+        {
+            LootItem[] items = FindObjectsByType<LootItem>(FindObjectsSortMode.None);
+            LootItem best = null;
+            float minD = 2.5f;
+
+            foreach (var item in items)
+            {
+                if (item == null) continue;
+                float d = Vector3.Distance(item.transform.position, pos);
+                if (d < minD)
+                {
+                    minD = d;
+                    best = item;
+                }
+            }
+
+            return best;
         }
 
         [Command(requiresAuthority = false)]

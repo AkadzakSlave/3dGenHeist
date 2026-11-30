@@ -10,6 +10,32 @@ namespace WildBunch.Networking.Editor
     {
         private const string SourcePrefabPath = "Assets/Prefabs/PlayerModel 1.prefab";
         private const string TargetPrefabPath = "Assets/Resources/NetworkPlayer.prefab";
+        private const string WorldStatePrefabPath = "Assets/Resources/NetworkWorldState.prefab";
+
+        [MenuItem("Tools/Wild Bunch/Generate Network World State Prefab")]
+        public static void GenerateNetworkWorldStatePrefab()
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Resources"))
+            {
+                AssetDatabase.CreateFolder("Assets", "Resources");
+            }
+
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(WorldStatePrefabPath) != null)
+            {
+                AssetDatabase.DeleteAsset(WorldStatePrefabPath);
+            }
+
+            GameObject go = new GameObject("NetworkWorldState");
+            go.AddComponent<NetworkIdentity>();
+            go.AddComponent<WildBunch.Networking.World.NetworkWorldState>();
+
+            PrefabUtility.SaveAsPrefabAsset(go, WorldStatePrefabPath);
+            Object.DestroyImmediate(go);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log($"[NetworkPrefabGenerator] Successfully generated {WorldStatePrefabPath} with NetworkIdentity and NetworkWorldState!");
+        }
 
         [MenuItem("Tools/Wild Bunch/Generate Network Player Prefab")]
         public static void GenerateFreshNetworkPlayerPrefab()
@@ -41,6 +67,11 @@ namespace WildBunch.Networking.Editor
             {
                 root.name = "NetworkPlayer";
 
+                // Normalize root transform so players never spawn with 1.5x scale or sink into floor
+                root.transform.localPosition = Vector3.zero;
+                root.transform.localRotation = Quaternion.identity;
+                root.transform.localScale = Vector3.one;
+
                 // Add NetworkIdentity
                 var netId = root.GetComponent<NetworkIdentity>();
                 if (netId == null) netId = root.AddComponent<NetworkIdentity>();
@@ -64,7 +95,7 @@ namespace WildBunch.Networking.Editor
                 if (bodyVis == null) bodyVis = root.AddComponent<PlayerBodyVisibility>();
 
                 PrefabUtility.SaveAsPrefabAsset(root, TargetPrefabPath);
-                Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} with full gangster model!");
+                Debug.Log($"[NetworkPrefabGenerator] Successfully generated {TargetPrefabPath} with normalized scale and full gangster model!");
             }
             finally
             {
@@ -78,6 +109,7 @@ namespace WildBunch.Networking.Editor
         [MenuItem("Tools/Wild Bunch/Build Standalone")]
         public static void BuildStandalone()
         {
+            GenerateNetworkWorldStatePrefab();
             GenerateFreshNetworkPlayerPrefab();
 
             string[] scenes = new string[] { "Assets/Scenes/SampleScene.unity" };

@@ -8,6 +8,15 @@ public class LobbyTerminal : MonoBehaviour, IInteractable
 
     public void Interact()
     {
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdRequestStartOperation();
+                return;
+            }
+        }
+
         if (GameManager.Instance != null && targetPreset != null)
         {
             Debug.Log($"[Lobby] Запуск операции! Выбран штат: {targetPreset.levelName}");
