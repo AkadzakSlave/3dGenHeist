@@ -595,117 +595,124 @@ public class PlayerInventory : MonoBehaviour
         Quaternion baseRotation = camForwardFlat.sqrMagnitude > 0.001f ? Quaternion.LookRotation(camForwardFlat) : Quaternion.identity;
         Quaternion dropRotation = baseRotation * Quaternion.Euler(customRotOffset);
 
-        if (itemToDrop.itemData != null && itemToDrop.itemData.dropPrefab != null)
+        Vector3 playerVel = playerMovement != null ? playerMovement.Velocity : Vector3.zero;
+        if (playerMovement != null && playerMovement.IsGrounded && playerVel.y < 0)
         {
-            GameObject droppedObj = Instantiate(itemToDrop.itemData.dropPrefab, targetDropPos, dropRotation);
+            playerVel.y = 0f;
+        }
 
-            // Center the physical collider precisely at targetDropPos, regardless of FBX pivot eccentricity
-            Collider dropCollider = droppedObj.GetComponentInChildren<Collider>();
-            if (dropCollider != null)
+        Vector3 throwVel = playerVel + cam.forward * dropThrowForce + Vector3.up * dropUpwardForce;
+        Vector3 throwTorque = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
+
+        int storedMoney = 0;
+        int storedWeight = 0;
+        if (itemToDrop is BagTool bag)
+        {
+            storedMoney = bag.storedMoney;
+            storedWeight = bag.storedWeight;
+        }
+
+        string itemName = itemToDrop.itemData != null ? itemToDrop.itemData.itemName : itemToDrop.name;
+        slots[slotIndex] = null;
+
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemToDrop.itemData != null)
             {
-                Vector3 centerWorldOffset = dropCollider.bounds.center - droppedObj.transform.position;
-                droppedObj.transform.position = targetDropPos - centerWorldOffset;
-            }
-
-            // Ignore collisions between dropped item and player body + CharacterController
-            Collider[] playerColliders = GetComponentsInChildren<Collider>();
-            Collider[] dropColliders = droppedObj.GetComponentsInChildren<Collider>();
-            CharacterController cc = GetComponent<CharacterController>();
-            if (cc == null && playerMovement != null) cc = playerMovement.GetComponent<CharacterController>();
-
-            if (dropColliders != null)
-            {
-                foreach (var dCol in dropColliders)
+                uint localId = 0;
+                if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
                 {
-                    if (dCol == null) continue;
-                    if (cc != null) Physics.IgnoreCollision(dCol, cc, true);
-                    if (playerColliders != null)
+                    localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                }
+
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdSpawnDroppedEquipment(
+                    localId,
+                    itemName,
+                    targetDropPos,
+                    dropRotation,
+                    throwVel,
+                    throwTorque,
+                    storedMoney,
+                    storedWeight
+                );
+            }
+        }
+        else
+        {
+            SpawnLocalDroppedEquipment(itemToDrop.itemData, targetDropPos, dropRotation, throwVel, throwTorque, storedMoney, storedWeight);
+        }
+
+        Debug.Log($"[Inventory] {itemName} dropped from slot {slotIndex}.");
+    }
+
+    private void SpawnLocalDroppedEquipment(ItemData itemData, Vector3 targetDropPos, Quaternion dropRotation, Vector3 throwVel, Vector3 throwTorque, int storedMoney, int storedWeight)
+    {
+        if (itemData == null || itemData.dropPrefab == null) return;
+        GameObject droppedObj = Instantiate(itemData.dropPrefab, targetDropPos, dropRotation);
+
+        Collider dropCollider = droppedObj.GetComponentInChildren<Collider>();
+        if (dropCollider != null)
+        {
+            Vector3 centerWorldOffset = dropCollider.bounds.center - droppedObj.transform.position;
+            droppedObj.transform.position = targetDropPos - centerWorldOffset;
+        }
+
+        Collider[] playerColliders = GetComponentsInChildren<Collider>();
+        Collider[] dropColliders = droppedObj.GetComponentsInChildren<Collider>();
+        CharacterController cc = GetComponent<CharacterController>();
+        if (cc == null && playerMovement != null) cc = playerMovement.GetComponent<CharacterController>();
+
+        if (dropColliders != null)
+        {
+            foreach (var dCol in dropColliders)
+            {
+                if (dCol == null) continue;
+                if (cc != null) Physics.IgnoreCollision(dCol, cc, true);
+                if (playerColliders != null)
+                {
+                    foreach (var pCol in playerColliders)
                     {
-                        foreach (var pCol in playerColliders)
-                        {
-                            if (pCol == null) continue;
-                            Physics.IgnoreCollision(dCol, pCol, true);
-                        }
-                    }
-                }
-            }
-
-            // Carry over bag contents
-            if (itemToDrop is BagTool bag)
-            {
-                WorldEquipment worldEq = droppedObj.GetComponent<WorldEquipment>();
-                if (worldEq != null)
-                {
-                    worldEq.storedMoney = bag.storedMoney;
-                    worldEq.storedWeight = bag.storedWeight;
-                }
-            }
-
-            // Setup pickup cooldown so player doesn't instantly re-pickup on the run
-            WorldEquipment we = droppedObj.GetComponent<WorldEquipment>();
-            if (we != null)
-            {
-                we.SetPickupCooldown(0.4f);
-            }
-
-            // CS2 physics toss: inherit player momentum, clean arc forward, stable rotation
-            Rigidbody rb = droppedObj.GetComponent<Rigidbody>();
-            if (rb != null)
-            {
-                rb.isKinematic = false;
-                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-                rb.interpolation = RigidbodyInterpolation.Interpolate;
-
-                // Let PhysX compute the natural center of mass and inertia tensor from the collider(s)
-                rb.ResetCenterOfMass();
-                rb.ResetInertiaTensor();
-
-                // Standard natural damping (allows object to topple and lay flat naturally)
-                rb.linearDamping = 0.05f;
-                rb.angularDamping = 0.05f;
-
-                // Inherit player velocity
-                Vector3 playerVel = playerMovement != null ? playerMovement.Velocity : Vector3.zero;
-                if (playerMovement != null && playerMovement.IsGrounded && playerVel.y < 0)
-                {
-                    playerVel.y = 0f;
-                }
-
-                Vector3 throwVel = playerVel + cam.forward * dropThrowForce + Vector3.up * dropUpwardForce;
-                rb.linearVelocity = throwVel;
-
-                // Natural toss with slight tumble so weapon smoothly falls flat according to its collider
-                Vector3 throwTorque = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
-                rb.angularVelocity = throwTorque;
-
-                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
-                {
-                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemToDrop.itemData != null)
-                    {
-                        int storedMoney = 0;
-                        int storedWeight = 0;
-                        if (itemToDrop is BagTool bagItem)
-                        {
-                            storedMoney = bagItem.storedMoney;
-                            storedWeight = bagItem.storedWeight;
-                        }
-                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdSpawnDroppedEquipment(
-                            itemToDrop.itemData.itemName,
-                            targetDropPos,
-                            dropRotation,
-                            throwVel,
-                            throwTorque,
-                            storedMoney,
-                            storedWeight
-                        );
+                        if (pCol == null) continue;
+                        Physics.IgnoreCollision(dCol, pCol, true);
                     }
                 }
             }
         }
 
-        string itemName = itemToDrop.itemData != null ? itemToDrop.itemData.itemName : itemToDrop.name;
-        slots[slotIndex] = null;
-        Debug.Log($"[Inventory] {itemName} dropped from slot {slotIndex}.");
+        WorldEquipment we = droppedObj.GetComponent<WorldEquipment>();
+        if (we != null)
+        {
+            we.storedMoney = storedMoney;
+            we.storedWeight = storedWeight;
+            we.SetPickupCooldown(0.4f);
+        }
+
+        Rigidbody rb = droppedObj.GetComponent<Rigidbody>();
+        if (rb != null)
+        {
+            rb.isKinematic = false;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.ResetCenterOfMass();
+            rb.ResetInertiaTensor();
+            rb.linearDamping = 0.05f;
+            rb.angularDamping = 0.05f;
+            rb.linearVelocity = throwVel;
+            rb.angularVelocity = throwTorque;
+        }
+    }
+
+    public ItemData FindItemDataByName(string itemName)
+    {
+        if (string.IsNullOrEmpty(itemName)) return null;
+        if (allPossibleItems != null)
+        {
+            var found = allPossibleItems.Find(i => i != null && i.itemData != null && 
+                (string.Equals(i.itemData.itemName, itemName, System.StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(i.name, itemName, System.StringComparison.OrdinalIgnoreCase)));
+            if (found != null) return found.itemData;
+        }
+        return null;
     }
 
     public int GetTotalWeight()

@@ -244,8 +244,23 @@ public class MineItem : EquipableItem
     {
         if (isEquipped && isValidPlacement && placedMinePrefab != null)
         {
-            GameObject spawnedMine = Instantiate(placedMinePrefab, placePosition, placeRotation);
-            IgnorePlayerCollisions(spawnedMine);
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+            {
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    uint localId = 0;
+                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
+                    {
+                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                    }
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceMine(localId, placePosition, placeRotation);
+                }
+            }
+            else
+            {
+                GameObject spawnedMine = Instantiate(placedMinePrefab, placePosition, placeRotation);
+                IgnorePlayerCollisions(spawnedMine);
+            }
 
             if (previewInstance != null)
             {

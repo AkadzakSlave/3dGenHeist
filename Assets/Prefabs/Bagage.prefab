@@ -89,7 +89,18 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
       insertIndex: -1
       addedObject: {fileID: 5180233825832537810}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6099596019153161505}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4030810671002566776}
   m_SourcePrefab: {fileID: 100100000, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
+--- !u!4 &6079487273039239194 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
+  m_PrefabInstance: {fileID: 6040475040384712689}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &6851520784523018912 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 4dd30c0e0ceadd0408e4098eb43ce413, type: 3}
@@ -107,6 +118,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7a337ab8f8cdcc44ab3e790c0c255a82, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorldEquipment
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
   dropSound:
     Guid:
       Data1: 1664423562
@@ -117,6 +132,7 @@ MonoBehaviour:
   itemData: {fileID: 11400000, guid: 66d585362301c7748a446a25dfa8f3d0, type: 2}
   storedMoney: 0
   storedWeight: 0
+  isFromTeamStorage: 0
 --- !u!65 &3766799221618137188
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -165,3 +181,55 @@ Rigidbody:
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
+--- !u!114 &6099596019153161505
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6851520784523018912}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b91ecbcc199f4492b9a91e820070131, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
+  sceneId: 0
+  _assetId: 221960280
+  serverOnly: 0
+  visibility: 0
+  hasSpawned: 0
+--- !u!114 &4030810671002566776
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6851520784523018912}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cb803efbe62c34d7baece46c9ffebad9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror.Components::Mirror.NetworkRigidbodyReliable
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+  target: {fileID: 6079487273039239194}
+  updateMethod: 0
+  syncPosition: 1
+  syncRotation: 1
+  syncScale: 0
+  onlySyncOnChange: 1
+  compressRotation: 1
+  interpolatePosition: 1
+  interpolateRotation: 1
+  interpolateScale: 1
+  coordinateSpace: 0
+  timelineOffset: 1
+  showGizmos: 0
+  showOverlay: 0
+  overlayColor: {r: 0, g: 0, b: 0, a: 0.5}
+  onlySyncOnChangeCorrectionMultiplier: 2
+  rotationSensitivity: 0.01
+  positionPrecision: 0.01
+  scalePrecision: 0.01

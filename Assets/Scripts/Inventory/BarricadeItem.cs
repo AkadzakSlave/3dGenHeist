@@ -141,13 +141,27 @@ public class BarricadeItem : EquipableItem
     {
         if (isEquipped && isValidTarget && placedBarricadePrefab != null)
         {
-            GameObject spawnedBarricade = Instantiate(placedBarricadePrefab, placePosition, placeRotation);
-            if (targetDoorTransform != null)
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
             {
-                spawnedBarricade.transform.SetParent(targetDoorTransform, true);
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    uint localId = 0;
+                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
+                    {
+                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                    }
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceBarricade(localId, placePosition, placeRotation);
+                }
             }
-
-            IgnorePlayerCollisions(spawnedBarricade);
+            else
+            {
+                GameObject spawnedBarricade = Instantiate(placedBarricadePrefab, placePosition, placeRotation);
+                if (targetDoorTransform != null)
+                {
+                    spawnedBarricade.transform.SetParent(targetDoorTransform, true);
+                }
+                IgnorePlayerCollisions(spawnedBarricade);
+            }
 
             if (previewInstance != null)
             {

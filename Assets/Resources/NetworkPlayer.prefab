@@ -2925,11 +2925,11 @@ GameObject:
   - component: {fileID: 4180986155629760432}
   - component: {fileID: 5587208239039230747}
   - component: {fileID: 1316934317074228223}
-  - component: {fileID: 6206475927355766812}
-  - component: {fileID: 1977656558024209902}
-  - component: {fileID: 873607732291320157}
-  - component: {fileID: 1682795643399652600}
-  - component: {fileID: 4317636282486230435}
+  - component: {fileID: 7930316298041533037}
+  - component: {fileID: 7662739265067521229}
+  - component: {fileID: 2593471506427101248}
+  - component: {fileID: 8433176577215767802}
+  - component: {fileID: 5243089212440827332}
   m_Layer: 2
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -3227,7 +3227,7 @@ CapsuleCollider:
   m_Height: 2
   m_Direction: 1
   m_Center: {x: 0, y: 1, z: 0}
---- !u!114 &6206475927355766812
+--- !u!114 &7930316298041533037
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3244,7 +3244,7 @@ MonoBehaviour:
   serverOnly: 0
   visibility: 0
   hasSpawned: 0
---- !u!114 &1977656558024209902
+--- !u!114 &7662739265067521229
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3279,7 +3279,7 @@ MonoBehaviour:
   rotationSensitivity: 0.01
   positionPrecision: 0.01
   scalePrecision: 0.01
---- !u!114 &873607732291320157
+--- !u!114 &2593471506427101248
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3301,7 +3301,7 @@ MonoBehaviour:
   playerCameraController: {fileID: 0}
   playerInteraction: {fileID: 0}
   remoteBodyMesh: {fileID: 0}
---- !u!114 &1682795643399652600
+--- !u!114 &8433176577215767802
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3322,7 +3322,7 @@ MonoBehaviour:
   playerCam: {fileID: 0}
   thirdPersonHammer: {fileID: 0}
   spineOrHeadBone: {fileID: 0}
---- !u!114 &4317636282486230435
+--- !u!114 &5243089212440827332
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -33873,6 +33873,8 @@ PrefabInstance:
     - {fileID: 7217725514193622124, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
     - {fileID: 8639692469091315250, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
     - {fileID: 243898483609969689, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
+    - {fileID: 6653235425430106790, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
+    - {fileID: 3201716352258252020, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
     m_AddedComponents: []

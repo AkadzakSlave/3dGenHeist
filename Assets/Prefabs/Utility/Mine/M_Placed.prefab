@@ -323,6 +323,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2531519478838489691}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4468852168081062040}
   m_SourcePrefab: {fileID: 100100000, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
 --- !u!4 &5097733188683000940 stripped
 Transform:
@@ -346,6 +349,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d9bba6ef07e50ec4181d0054b4d30cae, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlacedMine
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
   armingDelay: 1.5
   triggerRadius: 0.5
   explosionRadius: 4
@@ -363,3 +370,20 @@ MonoBehaviour:
       Data4: -1736076445
     Path: event:/Environment/Items/Main/Main_SwitchPickUp
   armedIndicatorLight: {fileID: 710205910208144661}
+--- !u!114 &4468852168081062040
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5617424697074071254}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b91ecbcc199f4492b9a91e820070131, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
+  sceneId: 0
+  _assetId: 1331555054
+  serverOnly: 0
+  visibility: 0
+  hasSpawned: 0

@@ -127,17 +127,32 @@ public class DynamiteItem : EquipableItem
         // Only allow placement when projecting on a target wall
         if (isEquipped && targetWall != null && placedDynamitePrefab != null)
         {
-            // Spawn the real dynamite
-            GameObject spawnedDynamite = Instantiate(placedDynamitePrefab, placePosition, placeRotation);
-            // Parent it to the wall so it stays attached if the wall moves/is destroyed
-            spawnedDynamite.transform.SetParent(targetWall.transform, true);
-
-            IgnorePlayerCollisions(spawnedDynamite);
-
-            PlacedDynamite placedScript = spawnedDynamite.GetComponent<PlacedDynamite>();
-            if (placedScript != null)
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
             {
-                placedScript.Initialize(targetWall);
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    uint localId = 0;
+                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
+                    {
+                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                    }
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceDynamite(localId, placePosition, placeRotation);
+                }
+            }
+            else
+            {
+                // Spawn the real dynamite
+                GameObject spawnedDynamite = Instantiate(placedDynamitePrefab, placePosition, placeRotation);
+                // Parent it to the wall so it stays attached if the wall moves/is destroyed
+                spawnedDynamite.transform.SetParent(targetWall.transform, true);
+
+                IgnorePlayerCollisions(spawnedDynamite);
+
+                PlacedDynamite placedScript = spawnedDynamite.GetComponent<PlacedDynamite>();
+                if (placedScript != null)
+                {
+                    placedScript.Initialize(targetWall);
+                }
             }
 
             // Cleanup preview

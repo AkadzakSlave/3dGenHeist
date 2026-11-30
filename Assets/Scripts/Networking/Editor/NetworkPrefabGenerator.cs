@@ -132,7 +132,23 @@ namespace WildBunch.Networking.Editor
                 root.transform.localRotation = Quaternion.identity;
                 root.transform.localScale = authorScale;
 
-                // Add NetworkIdentity
+                // Strip any child NetworkIdentities (Mirror forbids child NetworkIdentities in prefabs)
+                foreach (var childNetId in root.GetComponentsInChildren<NetworkIdentity>(true))
+                {
+                    if (childNetId.gameObject != root)
+                    {
+                        Object.DestroyImmediate(childNetId, true);
+                    }
+                }
+                foreach (var childNetRb in root.GetComponentsInChildren<NetworkRigidbodyReliable>(true))
+                {
+                    if (childNetRb.gameObject != root)
+                    {
+                        Object.DestroyImmediate(childNetRb, true);
+                    }
+                }
+
+                // Add NetworkIdentity to root
                 var netId = root.GetComponent<NetworkIdentity>();
                 if (netId == null) netId = root.AddComponent<NetworkIdentity>();
 
@@ -166,10 +182,135 @@ namespace WildBunch.Networking.Editor
             AssetDatabase.Refresh();
         }
 
+        private static readonly string[] DroppedItemPrefabPaths = new string[]
+        {
+            "Assets/Prefabs/Bagage.prefab",
+            "Assets/Prefabs/Hummer.prefab",
+            "Assets/Prefabs/Utility/Barricade/BarricadeEqnt.prefab",
+            "Assets/Prefabs/Utility/Dynamite_prefabs/DynamiteEqnt.prefab",
+            "Assets/Prefabs/Utility/Mine/MineEqnt.prefab",
+            "Assets/Prefabs/Utility/Molotov/MolotovEqnt.prefab",
+            "Assets/Prefabs/Weapon/Colt.prefab",
+            "Assets/Prefabs/Weapon/Pistol.prefab",
+            "Assets/Prefabs/Weapon/Stevens.prefab",
+            "Assets/Prefabs/Weapon/Tompson.prefab",
+            "Assets/Prefabs/Weapon/Win1887.prefab"
+        };
+
+        private static readonly string[] PlacedItemPrefabPaths = new string[]
+        {
+            "Assets/Prefabs/Utility/Mine/M_Placed.prefab",
+            "Assets/Prefabs/Utility/Barricade/B_Placed.prefab",
+            "Assets/Prefabs/Utility/Dynamite_prefabs/D_Placed.prefab"
+        };
+
+        [MenuItem("Tools/Wild Bunch/Настроить сетевые префабы снаряжения (Setup Network Equipment)")]
+        public static void SetupNetworkEquipmentPrefabs()
+        {
+            // 1. Process dropped items
+            foreach (var path in DroppedItemPrefabPaths)
+            {
+                if (System.IO.File.Exists(path))
+                {
+                    GameObject root = PrefabUtility.LoadPrefabContents(path);
+                    try
+                    {
+                        var netId = root.GetComponent<NetworkIdentity>();
+                        if (netId == null) netId = root.AddComponent<NetworkIdentity>();
+
+                        var netRb = root.GetComponent<NetworkRigidbodyReliable>();
+                        if (netRb == null) netRb = root.AddComponent<NetworkRigidbodyReliable>();
+
+                        PrefabUtility.SaveAsPrefabAsset(root, path);
+                        Debug.Log($"[NetworkPrefabGenerator] Configured NetworkIdentity & NetworkRigidbodyReliable on: {path}");
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(root);
+                    }
+                }
+            }
+
+            // 2. Process placed items
+            foreach (var path in PlacedItemPrefabPaths)
+            {
+                if (System.IO.File.Exists(path))
+                {
+                    GameObject root = PrefabUtility.LoadPrefabContents(path);
+                    try
+                    {
+                        var netId = root.GetComponent<NetworkIdentity>();
+                        if (netId == null) netId = root.AddComponent<NetworkIdentity>();
+
+                        PrefabUtility.SaveAsPrefabAsset(root, path);
+                        Debug.Log($"[NetworkPrefabGenerator] Configured NetworkIdentity on: {path}");
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(root);
+                    }
+                }
+            }
+
+            // 3. Register all prefabs into NetworkWorldState.prefab
+            if (System.IO.File.Exists(WorldStatePrefabPath))
+            {
+                GameObject wsRoot = PrefabUtility.LoadPrefabContents(WorldStatePrefabPath);
+                try
+                {
+                    var ws = wsRoot.GetComponent<WildBunch.Networking.World.NetworkWorldState>();
+                    if (ws != null)
+                    {
+                        ws.registeredSpawnPrefabs.Clear();
+
+                        foreach (var path in DroppedItemPrefabPaths)
+                        {
+                            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                            if (asset != null && !ws.registeredSpawnPrefabs.Contains(asset))
+                            {
+                                ws.registeredSpawnPrefabs.Add(asset);
+                            }
+                        }
+
+                        foreach (var path in PlacedItemPrefabPaths)
+                        {
+                            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                            if (asset != null && !ws.registeredSpawnPrefabs.Contains(asset))
+                            {
+                                ws.registeredSpawnPrefabs.Add(asset);
+                            }
+                        }
+
+                        PrefabUtility.SaveAsPrefabAsset(wsRoot, WorldStatePrefabPath);
+                        Debug.Log($"[NetworkPrefabGenerator] Registered {ws.registeredSpawnPrefabs.Count} prefabs in {WorldStatePrefabPath}!");
+                    }
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(wsRoot);
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
+        [InitializeOnLoadMethod]
+        private static void AutoCheckNetworkPrefabs()
+        {
+            var colt = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Weapon/Colt.prefab");
+            if (colt != null && colt.GetComponent<NetworkIdentity>() == null)
+            {
+                SetupNetworkEquipmentPrefabs();
+            }
+        }
+
         [MenuItem("Tools/Wild Bunch/Build Standalone")]
         public static void BuildStandalone()
         {
+            SetupNetworkEquipmentPrefabs();
             GenerateNetworkWorldStatePrefab();
+            SetupNetworkEquipmentPrefabs(); // Re-populate registered prefabs after WorldState regen
             GenerateFreshNetworkPlayerPrefab();
 
             string[] scenes = new string[] { "Assets/Scenes/SampleScene.unity" };

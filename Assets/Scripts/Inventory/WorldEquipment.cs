@@ -1,6 +1,7 @@
 using UnityEngine;
 using FMODUnity;
 using FMOD.Studio;
+using Mirror;
 
 public class WorldEquipment : MonoBehaviour, IInteractable
 {
@@ -64,31 +65,61 @@ public class WorldEquipment : MonoBehaviour, IInteractable
     {
         if (!CanPickup) return;
 
+        // 1. Стойка со снаряжением в Лобби
+        if (isFromTeamStorage)
+        {
+            if (NetworkClient.active || NetworkServer.active)
+            {
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemData != null)
+                {
+                    uint localId = 0;
+                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
+                    {
+                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                    }
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdTakeItemFromStorage(localId, itemData.itemName);
+                }
+            }
+            else
+            {
+                if (PlayerInventory.Instance != null && itemData != null && PlayerInventory.Instance.PickupItem(itemData))
+                {
+                    if (TeamStorageManager.Instance != null)
+                    {
+                        TeamStorageManager.Instance.RemoveItem(itemData, 1);
+                    }
+                }
+            }
+            return;
+        }
+
+        // 2. Сетевой предмет в мире (Server-Authoritative Pickup)
+        var netIdentity = GetComponent<NetworkIdentity>();
+        if ((NetworkClient.active || NetworkServer.active) && netIdentity != null && netIdentity.netId != 0)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                uint localId = 0;
+                if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
+                {
+                    localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
+                }
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipment(localId, netIdentity.netId);
+            }
+            return;
+        }
+
+        // 3. Одиночный режим / Оффлайн подбор
         if (PlayerInventory.Instance != null && itemData != null)
         {
-            // Пытаемся подобрать предмет
             if (PlayerInventory.Instance.PickupItem(itemData))
             {
-                // Если это сумка и в ней были деньги (с пола) - переносим их в инвентарь
-                BagTool bag = GameManager.Instance.GetHeldBag();
+                BagTool bag = GameManager.Instance != null ? GameManager.Instance.GetHeldBag() : null;
                 if (bag != null && itemData.itemType == ItemType.Tool)
                 {
                     bag.storedMoney = storedMoney;
                     bag.storedWeight = storedWeight;
                     Debug.Log($"[Persistent] Из сумки с пола извлечено: ${storedMoney}");
-                }
-
-                if (isFromTeamStorage && TeamStorageManager.Instance != null)
-                {
-                    TeamStorageManager.Instance.RemoveItem(itemData, 1);
-                }
-
-                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
-                {
-                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
-                    {
-                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipmentAtPosition(transform.position);
-                    }
                 }
 
                 Destroy(gameObject);

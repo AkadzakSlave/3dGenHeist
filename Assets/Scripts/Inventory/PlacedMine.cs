@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using FMODUnity;
 using FMOD.Studio;
+using Mirror;
 
-public class PlacedMine : MonoBehaviour
+public class PlacedMine : NetworkBehaviour
 {
     [Header("Settings")]
     public float armingDelay = 1.5f;
@@ -19,13 +20,24 @@ public class PlacedMine : MonoBehaviour
     public EventReference explosionSound;
     public GameObject armedIndicatorLight;
 
+    [SyncVar(hook = nameof(OnArmedChanged))]
     private bool isArmed = false;
     private bool hasExploded = false;
 
     private void Start()
     {
         if (armedIndicatorLight != null) armedIndicatorLight.SetActive(false);
-        StartCoroutine(ArmingRoutine());
+
+        // В сетевой игре таймер взвода запускается только на Сервере
+        if (NetworkServer.active || (!NetworkClient.active && !NetworkServer.active))
+        {
+            StartCoroutine(ArmingRoutine());
+        }
+    }
+
+    private void OnArmedChanged(bool oldVal, bool newVal)
+    {
+        if (armedIndicatorLight != null) armedIndicatorLight.SetActive(newVal);
     }
 
     private IEnumerator ArmingRoutine()
@@ -38,6 +50,12 @@ public class PlacedMine : MonoBehaviour
     private void Update()
     {
         if (!isArmed || hasExploded) return;
+
+        // В сетевой игре проверку триггера и урон вычисляет ТОЛЬКО Сервер (авторитет)
+        if (NetworkClient.active || NetworkServer.active)
+        {
+            if (!isServer) return;
+        }
 
         // Check for targets stepping into trigger radius
         Collider[] targets = Physics.OverlapSphere(transform.position, triggerRadius, triggerLayers, QueryTriggerInteraction.Ignore);
@@ -61,19 +79,31 @@ public class PlacedMine : MonoBehaviour
         if (hasExploded) return;
         hasExploded = true;
 
-        if (explosionEffectPrefab != null)
+        if (NetworkClient.active || NetworkServer.active)
         {
-            Instantiate(explosionEffectPrefab, transform.position, Quaternion.identity);
-        }
+            if (isServer)
+            {
+                // Вызываем визуальные эффекты и звук на всех клиентах
+                RpcPlayExplosionEffects(transform.position);
 
-        if (!explosionSound.IsNull)
+                // Наносим серверный урон игрокам и врагам
+                ApplyExplosionDamage();
+
+                // Уничтожаем мину на всех машинах через Mirror
+                NetworkServer.Destroy(gameObject);
+            }
+        }
+        else
         {
-            EventInstance soundInst = RuntimeManager.CreateInstance(explosionSound);
-            soundInst.set3DAttributes(RuntimeUtils.To3DAttributes(gameObject));
-            soundInst.start();
-            soundInst.release();
+            // Одиночный режим
+            PlayLocalEffects(transform.position);
+            ApplyExplosionDamage();
+            Destroy(gameObject);
         }
+    }
 
+    private void ApplyExplosionDamage()
+    {
         Collider[] hits = Physics.OverlapSphere(transform.position, explosionRadius);
         HashSet<PlayerHealth> damagedPlayers = new HashSet<PlayerHealth>();
         HashSet<EnemyHealth> damagedEnemies = new HashSet<EnemyHealth>();
@@ -97,8 +127,28 @@ public class PlacedMine : MonoBehaviour
                 Debug.Log($"[Mine] 💥 Mine explosion dealt {enemyDamage} DMG to Enemy '{enemy.name}'.");
             }
         }
+    }
 
-        Destroy(gameObject);
+    [ClientRpc]
+    private void RpcPlayExplosionEffects(Vector3 pos)
+    {
+        PlayLocalEffects(pos);
+    }
+
+    private void PlayLocalEffects(Vector3 pos)
+    {
+        if (explosionEffectPrefab != null)
+        {
+            Instantiate(explosionEffectPrefab, pos, Quaternion.identity);
+        }
+
+        if (!explosionSound.IsNull)
+        {
+            EventInstance soundInst = RuntimeManager.CreateInstance(explosionSound);
+            soundInst.set3DAttributes(RuntimeUtils.To3DAttributes(gameObject));
+            soundInst.start();
+            soundInst.release();
+        }
     }
 
     private void OnDrawGizmosSelected()

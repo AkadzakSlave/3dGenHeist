@@ -61,6 +61,17 @@ namespace WildBunch.Networking.Core
             if (worldStatePrefab != null && !netMgr.spawnPrefabs.Contains(worldStatePrefab))
             {
                 netMgr.spawnPrefabs.Add(worldStatePrefab);
+                var worldState = worldStatePrefab.GetComponent<WildBunch.Networking.World.NetworkWorldState>();
+                if (worldState != null && worldState.registeredSpawnPrefabs != null)
+                {
+                    foreach (var sp in worldState.registeredSpawnPrefabs)
+                    {
+                        if (sp != null && !netMgr.spawnPrefabs.Contains(sp))
+                        {
+                            netMgr.spawnPrefabs.Add(sp);
+                        }
+                    }
+                }
             }
 
             // Also attach SteamLobbyManager

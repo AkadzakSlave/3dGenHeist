@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using FMODUnity;
 using FMOD.Studio;
+using Mirror;
 
-public class PlacedDynamite : MonoBehaviour
+public class PlacedDynamite : NetworkBehaviour
 {
     [Header("Settings")]
     public float countdownDuration = 3f;
@@ -25,7 +26,10 @@ public class PlacedDynamite : MonoBehaviour
 
     private void Start()
     {
-        StartCoroutine(CountdownRoutine());
+        if (NetworkServer.active || (!NetworkClient.active && !NetworkServer.active))
+        {
+            StartCoroutine(CountdownRoutine());
+        }
     }
 
     private IEnumerator CountdownRoutine()
@@ -39,25 +43,44 @@ public class PlacedDynamite : MonoBehaviour
         if (hasExploded) return;
         hasExploded = true;
 
-        // Visual effects
-        if (explosionEffectPrefab != null)
+        if (NetworkClient.active || NetworkServer.active)
         {
-            Instantiate(explosionEffectPrefab, transform.position, Quaternion.identity);
+            if (isServer)
+            {
+                RpcPlayExplosionEffects(transform.position);
+                ApplyExplosionDamage();
+                NetworkServer.Destroy(gameObject);
+            }
         }
-
-        // Sound effects (FMOD)
-        if (!explosionSound.IsNull)
+        else
         {
-            EventInstance explosionInstance = RuntimeManager.CreateInstance(explosionSound);
-            explosionInstance.set3DAttributes(RuntimeUtils.To3DAttributes(gameObject));
-            explosionInstance.start();
-            explosionInstance.release();
+            PlayLocalEffects(transform.position);
+            ApplyExplosionDamage();
+            Destroy(gameObject);
         }
+    }
 
+    private void ApplyExplosionDamage()
+    {
         // Destroy wall
+        if (targetWall == null)
+        {
+            // Try to find wall nearby if targetWall wasn't set
+            Collider[] wallCols = Physics.OverlapSphere(transform.position, 2.5f);
+            foreach (var col in wallCols)
+            {
+                if (col == null) continue;
+                var wall = col.GetComponentInParent<DestructibleWall>();
+                if (wall != null)
+                {
+                    targetWall = wall;
+                    break;
+                }
+            }
+        }
+
         if (targetWall != null)
         {
-            // Deal damage equivalent to maxHits to destroy it
             targetWall.TakeDamage(targetWall.maxHits);
         }
 
@@ -69,23 +92,39 @@ public class PlacedDynamite : MonoBehaviour
         {
             if (hit == null) continue;
 
-            // Damage Player
-            PlayerHealth player = hit.GetComponent<PlayerHealth>();
-            if (player == null) player = hit.GetComponentInParent<PlayerHealth>();
+            PlayerHealth player = hit.GetComponentInParent<PlayerHealth>();
             if (player != null && damagedPlayers.Add(player))
             {
                 player.TakeDamage(explosionDamage);
             }
 
-            // Damage Enemy
-            EnemyHealth enemy = hit.GetComponent<EnemyHealth>();
-            if (enemy == null) enemy = hit.GetComponentInParent<EnemyHealth>();
+            EnemyHealth enemy = hit.GetComponentInParent<EnemyHealth>();
             if (enemy != null && damagedEnemies.Add(enemy))
             {
                 enemy.TakeDamage(explosionDamage);
             }
         }
+    }
 
-        Destroy(gameObject);
+    [ClientRpc]
+    private void RpcPlayExplosionEffects(Vector3 pos)
+    {
+        PlayLocalEffects(pos);
+    }
+
+    private void PlayLocalEffects(Vector3 pos)
+    {
+        if (explosionEffectPrefab != null)
+        {
+            Instantiate(explosionEffectPrefab, pos, Quaternion.identity);
+        }
+
+        if (!explosionSound.IsNull)
+        {
+            EventInstance explosionInstance = RuntimeManager.CreateInstance(explosionSound);
+            explosionInstance.set3DAttributes(RuntimeUtils.To3DAttributes(gameObject));
+            explosionInstance.start();
+            explosionInstance.release();
+        }
     }
 }

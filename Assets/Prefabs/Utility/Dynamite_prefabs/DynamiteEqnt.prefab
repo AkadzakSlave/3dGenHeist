@@ -85,6 +85,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cee22e6eea8028c42afc6804bc39ede2, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4800003598510246946}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cee22e6eea8028c42afc6804bc39ede2, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 66897234283094902}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cee22e6eea8028c42afc6804bc39ede2, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6910891614804407987}
   m_SourcePrefab: {fileID: 100100000, guid: cee22e6eea8028c42afc6804bc39ede2, type: 3}
 --- !u!1 &7210630709750325716 stripped
 GameObject:
@@ -103,6 +109,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7a337ab8f8cdcc44ab3e790c0c255a82, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorldEquipment
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
   dropSound:
     Guid:
       Data1: 1664423562
@@ -162,3 +172,60 @@ Rigidbody:
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
+--- !u!114 &66897234283094902
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7210630709750325716}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b91ecbcc199f4492b9a91e820070131, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
+  sceneId: 0
+  _assetId: 10682744
+  serverOnly: 0
+  visibility: 0
+  hasSpawned: 0
+--- !u!114 &6910891614804407987
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7210630709750325716}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cb803efbe62c34d7baece46c9ffebad9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror.Components::Mirror.NetworkRigidbodyReliable
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+  target: {fileID: 8023900241495374702}
+  updateMethod: 0
+  syncPosition: 1
+  syncRotation: 1
+  syncScale: 0
+  onlySyncOnChange: 1
+  compressRotation: 1
+  interpolatePosition: 1
+  interpolateRotation: 1
+  interpolateScale: 1
+  coordinateSpace: 0
+  timelineOffset: 1
+  showGizmos: 0
+  showOverlay: 0
+  overlayColor: {r: 0, g: 0, b: 0, a: 0.5}
+  onlySyncOnChangeCorrectionMultiplier: 2
+  rotationSensitivity: 0.01
+  positionPrecision: 0.01
+  scalePrecision: 0.01
+--- !u!4 &8023900241495374702 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: cee22e6eea8028c42afc6804bc39ede2, type: 3}
+  m_PrefabInstance: {fileID: 7552580266347060357}
+  m_PrefabAsset: {fileID: 0}

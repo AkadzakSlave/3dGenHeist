@@ -36,6 +36,12 @@ namespace WildBunch.Networking.World
         [SyncVar(hook = nameof(OnSelectedDossierIndexChanged))]
         private int m_SelectedDossierIndex = -1;
 
+        [SyncVar(hook = nameof(OnTeamStorageChanged))]
+        private string m_SyncedTeamStorage = "";
+
+        [Header("Network Spawnable Prefabs")]
+        public System.Collections.Generic.List<GameObject> registeredSpawnPrefabs = new System.Collections.Generic.List<GameObject>();
+
         public int LevelSeed => m_LevelSeed;
         public bool IsHeistActive => m_IsHeistActive;
         public int CurrentDay => m_CurrentDay;
@@ -81,6 +87,11 @@ namespace WildBunch.Networking.World
             {
                 LevelGenerator.Instance.SetSeed(m_LevelSeed);
             }
+
+            if (TeamStorageManager.Instance != null)
+            {
+                m_SyncedTeamStorage = TeamStorageManager.Instance.SerializeStorage();
+            }
         }
 
         public override void OnStartClient()
@@ -91,6 +102,11 @@ namespace WildBunch.Networking.World
             if (m_LevelSeed != 0 && LevelGenerator.Instance != null)
             {
                 LevelGenerator.Instance.SetSeed(m_LevelSeed);
+            }
+
+            if (!string.IsNullOrEmpty(m_SyncedTeamStorage) && TeamStorageManager.Instance != null && !isServer)
+            {
+                TeamStorageManager.Instance.DeserializeStorage(m_SyncedTeamStorage);
             }
         }
 
@@ -539,57 +555,43 @@ namespace WildBunch.Networking.World
             return best;
         }
 
-        [Command(requiresAuthority = false)]
-        public void CmdPickupWorldEquipmentAtPosition(Vector3 pos)
+        [Server]
+        public void ServerSyncTeamStorage(string storageData)
         {
-            WorldEquipment we = FindWorldEquipmentNear(pos);
-            if (we != null)
-            {
-                Destroy(we.gameObject);
-            }
-            RpcDestroyWorldEquipmentAtPosition(pos);
+            m_SyncedTeamStorage = storageData;
         }
 
-        [ClientRpc]
-        public void RpcDestroyWorldEquipmentAtPosition(Vector3 pos)
+        private void OnTeamStorageChanged(string oldVal, string newVal)
         {
-            WorldEquipment we = FindWorldEquipmentNear(pos);
-            if (we != null)
+            if (!isServer && TeamStorageManager.Instance != null && !string.IsNullOrEmpty(newVal))
             {
-                Destroy(we.gameObject);
+                TeamStorageManager.Instance.DeserializeStorage(newVal);
             }
         }
 
-        private WorldEquipment FindWorldEquipmentNear(Vector3 pos)
+        public GameObject FindRegisteredPrefab(string prefabName)
         {
-            WorldEquipment[] items = FindObjectsByType<WorldEquipment>(FindObjectsSortMode.None);
-            WorldEquipment best = null;
-            float minD = 2.5f;
+            if (string.IsNullOrEmpty(prefabName)) return null;
 
-            foreach (var item in items)
+            if (registeredSpawnPrefabs != null)
             {
-                if (item == null) continue;
-                float d = Vector3.Distance(item.transform.position, pos);
-                if (d < minD)
-                {
-                    minD = d;
-                    best = item;
-                }
+                var found = registeredSpawnPrefabs.Find(p => p != null && 
+                    (string.Equals(p.name, prefabName, System.StringComparison.OrdinalIgnoreCase) ||
+                     p.name.StartsWith(prefabName, System.StringComparison.OrdinalIgnoreCase)));
+                if (found != null) return found;
             }
 
-            return best;
+            return null;
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdSpawnDroppedEquipment(string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
+        public void CmdSpawnDroppedEquipment(uint senderNetId, string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
         {
-            RpcSpawnDroppedEquipment(itemName, pos, rot, linearVel, angularVel, money, weight);
-        }
+            if (!NetworkServer.active) return;
 
-        [ClientRpc(includeOwner = false)]
-        public void RpcSpawnDroppedEquipment(string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
-        {
-            GameObject prefab = FindDropPrefabByName(itemName);
+            GameObject prefab = FindRegisteredPrefab(itemName);
+            if (prefab == null) prefab = FindDropPrefabByName(itemName);
+
             if (prefab != null)
             {
                 GameObject obj = Instantiate(prefab, pos, rot);
@@ -610,6 +612,164 @@ namespace WildBunch.Networking.World
                     rb.linearVelocity = linearVel;
                     rb.angularVelocity = angularVel;
                 }
+
+                // Authoritative Mirror Spawn across all clients and future late-joiners
+                NetworkServer.Spawn(obj);
+            }
+            else
+            {
+                Debug.LogWarning($"[NetworkWorldState] Could not find spawn prefab for '{itemName}'.");
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPickupWorldEquipment(uint senderNetId, uint equipmentNetId)
+        {
+            if (!NetworkServer.active) return;
+
+            if (!NetworkServer.spawned.TryGetValue(equipmentNetId, out NetworkIdentity equipIdentity) || equipIdentity == null)
+            {
+                Debug.Log($"[NetworkWorldState] Pickup rejected: Item netId {equipmentNetId} does not exist or was already picked up.");
+                return;
+            }
+
+            WorldEquipment we = equipIdentity.GetComponent<WorldEquipment>();
+            if (we == null || we.itemData == null || !we.CanPickup)
+            {
+                return;
+            }
+
+            if (!NetworkServer.spawned.TryGetValue(senderNetId, out NetworkIdentity playerIdentity) || playerIdentity == null)
+            {
+                return;
+            }
+
+            // Distance verification
+            float dist = Vector3.Distance(playerIdentity.transform.position, equipIdentity.transform.position);
+            if (dist > 5.5f)
+            {
+                Debug.LogWarning($"[NetworkWorldState] Pickup rejected: Player {senderNetId} is too far ({dist:F1}m) from {equipIdentity.name}.");
+                return;
+            }
+
+            string itemName = we.itemData.itemName;
+            int money = we.storedMoney;
+            int weight = we.storedWeight;
+
+            // Destroy across network first (authoritative despawn)
+            NetworkServer.Destroy(equipIdentity.gameObject);
+
+            // Give to the requesting player
+            TargetRpcGiveEquipment(playerIdentity.connectionToClient, itemName, money, weight);
+        }
+
+        [TargetRpc]
+        public void TargetRpcGiveEquipment(NetworkConnectionToClient target, string itemName, int money, int weight)
+        {
+            if (PlayerInventory.Instance == null) return;
+            ItemData data = PlayerInventory.Instance.FindItemDataByName(itemName);
+            if (data == null)
+            {
+                if (TeamStorageManager.Instance != null && TeamStorageManager.Instance.catalog != null)
+                {
+                    data = TeamStorageManager.Instance.catalog.GetItemByName(itemName);
+                }
+            }
+
+            if (data != null && PlayerInventory.Instance.PickupItem(data))
+            {
+                BagTool bag = GameManager.Instance != null ? GameManager.Instance.GetHeldBag() : null;
+                if (bag != null && data.itemType == ItemType.Tool)
+                {
+                    bag.storedMoney = money;
+                    bag.storedWeight = weight;
+                    Debug.Log($"[NetworkWorldState] Bag loaded with money: ${money}");
+                }
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdTakeItemFromStorage(uint senderNetId, string itemName)
+        {
+            if (!NetworkServer.active) return;
+
+            if (TeamStorageManager.Instance == null) return;
+            ItemData itemData = TeamStorageManager.Instance.catalog != null ? TeamStorageManager.Instance.catalog.GetItemByName(itemName) : null;
+            if (itemData == null && PlayerInventory.Instance != null)
+            {
+                itemData = PlayerInventory.Instance.FindItemDataByName(itemName);
+            }
+
+            if (itemData == null) return;
+
+            if (TeamStorageManager.Instance.GetItemCount(itemData) <= 0)
+            {
+                Debug.LogWarning($"[NetworkWorldState] Storage pickup rejected: {itemName} is out of stock.");
+                return;
+            }
+
+            if (!NetworkServer.spawned.TryGetValue(senderNetId, out NetworkIdentity playerIdentity) || playerIdentity == null)
+            {
+                return;
+            }
+
+            TeamStorageManager.Instance.RemoveItem(itemData, 1);
+            ServerSyncTeamStorage(TeamStorageManager.Instance.SerializeStorage());
+
+            TargetRpcGiveEquipment(playerIdentity.connectionToClient, itemData.itemName, 0, 0);
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPlaceMine(uint senderNetId, Vector3 pos, Quaternion rot)
+        {
+            if (!NetworkServer.active) return;
+
+            GameObject prefab = FindRegisteredPrefab("M_Placed");
+            if (prefab == null) prefab = Resources.Load<GameObject>("NetworkSpawnable/M_Placed");
+            if (prefab != null)
+            {
+                GameObject obj = Instantiate(prefab, pos, rot);
+                NetworkServer.Spawn(obj);
+            }
+            else
+            {
+                Debug.LogError("[NetworkWorldState] PlacedMine prefab 'M_Placed' not found for CmdPlaceMine!");
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPlaceBarricade(uint senderNetId, Vector3 pos, Quaternion rot)
+        {
+            if (!NetworkServer.active) return;
+
+            GameObject prefab = FindRegisteredPrefab("B_Placed");
+            if (prefab == null) prefab = Resources.Load<GameObject>("NetworkSpawnable/B_Placed");
+            if (prefab != null)
+            {
+                GameObject obj = Instantiate(prefab, pos, rot);
+                NetworkServer.Spawn(obj);
+            }
+            else
+            {
+                Debug.LogError("[NetworkWorldState] PlacedBarricade prefab 'B_Placed' not found for CmdPlaceBarricade!");
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPlaceDynamite(uint senderNetId, Vector3 pos, Quaternion rot)
+        {
+            if (!NetworkServer.active) return;
+
+            GameObject prefab = FindRegisteredPrefab("D_Placed");
+            if (prefab == null) prefab = Resources.Load<GameObject>("NetworkSpawnable/D_Placed");
+            if (prefab != null)
+            {
+                GameObject obj = Instantiate(prefab, pos, rot);
+                NetworkServer.Spawn(obj);
+            }
+            else
+            {
+                Debug.LogError("[NetworkWorldState] PlacedDynamite prefab 'D_Placed' not found for CmdPlaceDynamite!");
             }
         }
 
@@ -617,7 +777,9 @@ namespace WildBunch.Networking.World
         {
             if (PlayerInventory.Instance != null && PlayerInventory.Instance.allPossibleItems != null)
             {
-                var found = PlayerInventory.Instance.allPossibleItems.Find(i => i != null && i.itemData != null && i.itemData.itemName == itemName);
+                var found = PlayerInventory.Instance.allPossibleItems.Find(i => i != null && i.itemData != null && 
+                    (string.Equals(i.itemData.itemName, itemName, System.StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(i.name, itemName, System.StringComparison.OrdinalIgnoreCase)));
                 if (found != null && found.itemData.dropPrefab != null)
                 {
                     return found.itemData.dropPrefab;
