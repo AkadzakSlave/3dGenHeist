@@ -197,11 +197,18 @@ public class GameManager : MonoBehaviour
         
         Debug.Log($"<color=cyan>[GameManager] Операция начата! Штат: {preset.levelName}. Платный вход: ${preset.entryFee}. Квота: {operationTargetQuota}</color>");
         
+        int seed = Random.Range(100000, 9999999);
+        Random.InitState(seed);
         isInLobby = false;
         SetupDossiers();
 
         onGlobalBalanceChanged?.Invoke();
         onMoneyChanged?.Invoke();
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcSyncOperationStarted(preset.levelName, currentDay, operationTargetQuota, seed);
+        }
 
         if (motelSpawnPoint != null)
         {
@@ -231,6 +238,11 @@ public class GameManager : MonoBehaviour
         selectedDossier = dossier;
         Debug.Log($"<color=cyan>[Truck] Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})</color>");
         onMoneyChanged?.Invoke();
+
+        if (HeistUI.Instance != null)
+        {
+            HeistUI.Instance.ShowNotification($"Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})", new Color(1f, 0.85f, 0.2f, 1f));
+        }
 
         if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null && bankDossiers != null)
         {

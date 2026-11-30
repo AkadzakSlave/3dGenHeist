@@ -83,6 +83,57 @@ public class PlayerInteraction : MonoBehaviour
         return true;
     }
 
+    private bool isInputBound = false;
+
+    public void BindInput()
+    {
+        if (isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.InteractEvent += TryInteract;
+            isInputBound = true;
+        }
+    }
+
+    public void UnbindInput()
+    {
+        if (!isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.InteractEvent -= TryInteract;
+            isInputBound = false;
+        }
+    }
+
+    public void InitializeLocalPlayer()
+    {
+        Instance = this;
+        if (playerCamera == null && Camera.main != null)
+        {
+            playerCamera = Camera.main.transform;
+        }
+
+        if (playerMovement == null)
+        {
+            playerMovement = GetComponentInParent<PlayerMovement>();
+        }
+
+        ApplyHoldingMode();
+
+        UnbindInput();
+        BindInput();
+
+        PlayerBodyVisibility bodyVis = GetComponent<PlayerBodyVisibility>();
+        if (bodyVis != null)
+        {
+            bodyVis.itemsInHandRoot = itemHolderRoot;
+            bodyVis.CacheAndApply();
+            bodyVis.SetLocalPlayer(true);
+        }
+
+        Debug.Log("[PlayerInteraction] Local player interaction successfully initialized and bound.");
+    }
+
     private void Awake()
     {
         if (IsLocalPlayer())
@@ -94,6 +145,7 @@ public class PlayerInteraction : MonoBehaviour
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        UnbindInput();
     }
 
     private void Start()
@@ -131,18 +183,15 @@ public class PlayerInteraction : MonoBehaviour
 
     private void OnEnable()
     {
-        if (inputReader != null)
+        if (IsLocalPlayer())
         {
-            inputReader.InteractEvent += TryInteract;
+            BindInput();
         }
     }
 
     private void OnDisable()
     {
-        if (inputReader != null)
-        {
-            inputReader.InteractEvent -= TryInteract;
-        }
+        UnbindInput();
 
         if (highlighter != null)
         {

@@ -83,6 +83,14 @@ public class WorldEquipment : MonoBehaviour, IInteractable
                     TeamStorageManager.Instance.RemoveItem(itemData, 1);
                 }
 
+                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                {
+                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                    {
+                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipmentAtPosition(transform.position);
+                    }
+                }
+
                 Destroy(gameObject);
             }
             else

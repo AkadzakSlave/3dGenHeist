@@ -95,6 +95,19 @@ namespace WildBunch.Networking.Players
             if (playerCameraController != null) playerCameraController.enabled = true;
             if (playerInteraction != null) playerInteraction.enabled = true;
 
+            // Initialize local player inventory and interaction
+            var inv = GetComponent<PlayerInventory>();
+            if (inv != null)
+            {
+                inv.InitializeLocalPlayer();
+            }
+
+            var inter = playerInteraction as PlayerInteraction ?? GetComponent<PlayerInteraction>();
+            if (inter != null)
+            {
+                inter.InitializeLocalPlayer();
+            }
+
             // Ensure proper body shadow/mesh visibility (hide from own first-person camera)
             PlayerBodyVisibility bodyVis = GetComponent<PlayerBodyVisibility>();
             if (bodyVis != null)
@@ -136,6 +149,12 @@ namespace WildBunch.Networking.Players
                 if (playerMovement != null) playerMovement.enabled = false;
                 if (playerCameraController != null) playerCameraController.enabled = false;
                 if (playerInteraction != null) playerInteraction.enabled = false;
+
+                var remoteInv = GetComponent<PlayerInventory>();
+                if (remoteInv != null) remoteInv.UnbindInput();
+
+                var remoteInter = GetComponent<PlayerInteraction>();
+                if (remoteInter != null) remoteInter.UnbindInput();
 
                 // Disable CharacterController on remote proxy to avoid collision fights with local controller
                 CharacterController cc = GetComponent<CharacterController>();

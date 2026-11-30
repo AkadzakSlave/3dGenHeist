@@ -245,11 +245,48 @@ public class MapSelectionUI : MonoBehaviour
     {
         if (currentlySelectedPreset == null) return;
 
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (HeistUI.Instance != null)
+            {
+                HeistUI.Instance.ShowNotification("Только хост может подтвердить вылет!", new Color(1f, 0.75f, 0.2f, 1f));
+            }
+            return;
+        }
+
         if (GameManager.Instance != null)
         {
             Debug.Log($"[MapUI] Подтвержден перелет в штат: {currentlySelectedPreset.levelName}");
             CloseMap();
-            GameManager.Instance.StartOperation(currentlySelectedPreset);
+
+            LevelPreset presetToStart = currentlySelectedPreset;
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                if (WildBunch.Networking.World.NetworkWorldState.Instance.IsDepartureCountdownActive)
+                {
+                    if (HeistUI.Instance != null)
+                    {
+                        HeistUI.Instance.ShowNotification("Отправление уже готовится...", new Color(1f, 0.88f, 0.35f, 1f));
+                    }
+                    return;
+                }
+
+                WildBunch.Networking.World.NetworkWorldState.Instance.ServerStartDepartureCountdown(
+                    $"Вылет: {presetToStart.levelName}",
+                    () =>
+                    {
+                        if (GameManager.Instance != null)
+                        {
+                            GameManager.Instance.StartOperation(presetToStart);
+                        }
+                    },
+                    5f
+                );
+            }
+            else
+            {
+                GameManager.Instance.StartOperation(presetToStart);
+            }
         }
     }
 }

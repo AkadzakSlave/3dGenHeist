@@ -162,6 +162,71 @@ public class PlayerInventory : MonoBehaviour
         return true;
     }
 
+    private bool isInputBound = false;
+
+    public void BindInput()
+    {
+        if (isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.SwitchSlotEvent += SwitchSlot;
+            inputReader.ScrollSlotEvent += OnScrollSlot;
+            inputReader.DropEvent += DropCurrentItem;
+            inputReader.PrimaryActionEvent += OnPrimaryActionTriggered;
+            isInputBound = true;
+        }
+    }
+
+    public void UnbindInput()
+    {
+        if (!isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.SwitchSlotEvent -= SwitchSlot;
+            inputReader.ScrollSlotEvent -= OnScrollSlot;
+            inputReader.DropEvent -= DropCurrentItem;
+            inputReader.PrimaryActionEvent -= OnPrimaryActionTriggered;
+            isInputBound = false;
+        }
+    }
+
+    public void InitializeLocalPlayer()
+    {
+        Instance = this;
+        UnbindInput();
+        BindInput();
+
+        if (autoEquipDefaultLoadout)
+        {
+            EnsureDefaultLoadout();
+        }
+
+        if (GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
+        {
+            GameManager.Instance.onMoneyChanged.RemoveListener(RefreshActiveItemUI);
+            GameManager.Instance.onMoneyChanged.AddListener(RefreshActiveItemUI);
+        }
+
+        if (HeistUI.Instance != null)
+        {
+            onInventoryChanged.RemoveListener(HeistUI.Instance.UpdateUI);
+            onInventoryChanged.AddListener(HeistUI.Instance.UpdateUI);
+            HeistUI.Instance.UpdateUI();
+        }
+
+        if (InventoryUI.Instance != null)
+        {
+            onInventoryChanged.RemoveListener(InventoryUI.Instance.UpdateUI);
+            onInventoryChanged.AddListener(InventoryUI.Instance.UpdateUI);
+            InventoryUI.Instance.UpdateUI();
+        }
+
+        RefreshActiveItemUI();
+        UpdateWeaponText();
+        onInventoryChanged?.Invoke();
+        Debug.Log("[PlayerInventory] Local player inventory successfully initialized and bound.");
+    }
+
     private void Awake()
     {
         if (IsLocalPlayer())
@@ -182,6 +247,8 @@ public class PlayerInventory : MonoBehaviour
             Instance = null;
         }
 
+        UnbindInput();
+
         if (GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
         {
             GameManager.Instance.onMoneyChanged.RemoveListener(RefreshActiveItemUI);
@@ -190,29 +257,15 @@ public class PlayerInventory : MonoBehaviour
 
     private void OnEnable()
     {
-        if (!IsLocalPlayer())
+        if (IsLocalPlayer())
         {
-            return;
-        }
-
-        if (inputReader != null)
-        {
-            inputReader.SwitchSlotEvent += SwitchSlot;
-            inputReader.ScrollSlotEvent += OnScrollSlot;
-            inputReader.DropEvent += DropCurrentItem;
-            inputReader.PrimaryActionEvent += OnPrimaryActionTriggered;
+            BindInput();
         }
     }
 
     private void OnDisable()
     {
-        if (inputReader != null)
-        {
-            inputReader.SwitchSlotEvent -= SwitchSlot;
-            inputReader.ScrollSlotEvent -= OnScrollSlot;
-            inputReader.DropEvent -= DropCurrentItem;
-            inputReader.PrimaryActionEvent -= OnPrimaryActionTriggered;
-        }
+        UnbindInput();
     }
 
     private void OnScrollSlot(float scrollValue)
@@ -622,7 +675,31 @@ public class PlayerInventory : MonoBehaviour
                 rb.linearVelocity = throwVel;
 
                 // Natural toss with slight tumble so weapon smoothly falls flat according to its collider
-                rb.angularVelocity = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
+                Vector3 throwTorque = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
+                rb.angularVelocity = throwTorque;
+
+                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                {
+                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemToDrop.itemData != null)
+                    {
+                        int storedMoney = 0;
+                        int storedWeight = 0;
+                        if (itemToDrop is BagTool bagItem)
+                        {
+                            storedMoney = bagItem.storedMoney;
+                            storedWeight = bagItem.storedWeight;
+                        }
+                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdSpawnDroppedEquipment(
+                            itemToDrop.itemData.itemName,
+                            targetDropPos,
+                            dropRotation,
+                            throwVel,
+                            throwTorque,
+                            storedMoney,
+                            storedWeight
+                        );
+                    }
+                }
             }
         }
 

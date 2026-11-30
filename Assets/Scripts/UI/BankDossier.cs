@@ -54,13 +54,28 @@ public class BankDossier : MonoBehaviour, IInteractable
 
     public void Interact()
     {
-        GameManager.Instance.SelectDossier(this);
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (HeistUI.Instance != null)
+            {
+                HeistUI.Instance.ShowNotification("Только хост может выбирать банк!", new Color(1f, 0.75f, 0.2f, 1f));
+            }
+            return;
+        }
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.SelectDossier(this);
+        }
     }
 
-    // Реализация недостающего метода интерфейса IInteractable
     public string GetInteractText()
     {
-        return isSelected ? "Selected" : $"Select {bankName}";
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return isSelected ? $"Выбран хостом: {bankName}" : $"{bankName} (Выбирает хост)";
+        }
+        return isSelected ? $"Выбран: {bankName}" : $"Выбрать {bankName}";
     }
 
     public void Select()

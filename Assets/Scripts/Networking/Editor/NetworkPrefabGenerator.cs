@@ -12,6 +12,63 @@ namespace WildBunch.Networking.Editor
         private const string TargetPrefabPath = "Assets/Resources/NetworkPlayer.prefab";
         private const string WorldStatePrefabPath = "Assets/Resources/NetworkWorldState.prefab";
 
+        [MenuItem("Tools/Wild Bunch/Синхронизировать игрока со сцены в префабы (Sync Scene Player)")]
+        public static void SyncScenePlayerToPrefabs()
+        {
+            // 1. Ищем игрока в текущей открытой сцене
+            PlayerMovement scenePlayer = Object.FindAnyObjectByType<PlayerMovement>();
+            if (scenePlayer == null)
+            {
+                if (!UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().isLoaded || 
+                    UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().name != "SampleScene")
+                {
+                    UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity");
+                    scenePlayer = Object.FindAnyObjectByType<PlayerMovement>();
+                }
+            }
+
+            if (scenePlayer == null)
+            {
+                Debug.LogError("[NetworkPrefabGenerator] Не найден настроенный игрок (PlayerMovement) в сцене!");
+                EditorUtility.DisplayDialog("Ошибка", "Игрок с компонентом PlayerMovement не найден в активной сцене!", "OK");
+                return;
+            }
+
+            GameObject playerObj = scenePlayer.gameObject;
+            GameObject root = PrefabUtility.GetOutermostPrefabInstanceRoot(playerObj);
+            if (root == null) root = playerObj;
+
+            Vector3 sceneScale = playerObj.transform.localScale;
+
+            // 2. Сохраняем все настройки и компоненты из сцены в PlayerModel 1.prefab
+            PrefabUtility.ApplyPrefabInstance(root, InteractionMode.AutomatedAction);
+            Debug.Log("[NetworkPrefabGenerator] 1/3: Все оверрайды сцены успешно сохранены в Assets/Prefabs/PlayerModel 1.prefab!");
+
+            // 3. Сохраняем корневой трансформ префаба (сохраняя авторский масштаб со сцены, например 1.5, но сбрасывая позицию в 0)
+            GameObject prefabRoot = PrefabUtility.LoadPrefabContents(SourcePrefabPath);
+            try
+            {
+                prefabRoot.transform.localPosition = Vector3.zero;
+                prefabRoot.transform.localRotation = Quaternion.identity;
+                prefabRoot.transform.localScale = sceneScale;
+                PrefabUtility.SaveAsPrefabAsset(prefabRoot, SourcePrefabPath);
+                Debug.Log($"[NetworkPrefabGenerator] 2/3: Исходный PlayerModel 1.prefab сохранен с авторским масштабом со сцены: {sceneScale}.");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(prefabRoot);
+            }
+
+            // 4. Генерируем свежий NetworkPlayer.prefab на базе обновленного PlayerModel 1.prefab
+            GenerateFreshNetworkPlayerPrefab();
+            Debug.Log("[NetworkPrefabGenerator] 3/3: NetworkPlayer.prefab обновлен и полностью синхронизирован со сценой!");
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            EditorUtility.DisplayDialog("Успешно!", "Игрок со сцены полностью синхронизирован:\n1. Assets/Prefabs/PlayerModel 1.prefab\n2. Assets/Resources/NetworkPlayer.prefab\n\nТеперь одиночная игра и мультиплеер используют идеально настроенного персонажа!", "Отлично");
+        }
+
         [MenuItem("Tools/Wild Bunch/Generate Network World State Prefab")]
         public static void GenerateNetworkWorldStatePrefab()
         {
@@ -67,10 +124,13 @@ namespace WildBunch.Networking.Editor
             {
                 root.name = "NetworkPlayer";
 
-                // Normalize root transform so players never spawn with 1.5x scale or sink into floor
+                // Preserve author's scale from PlayerModel 1.prefab (e.g. 1.5)
+                GameObject sourcePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePrefabPath);
+                Vector3 authorScale = sourcePrefab != null ? sourcePrefab.transform.localScale : Vector3.one;
+
                 root.transform.localPosition = Vector3.zero;
                 root.transform.localRotation = Quaternion.identity;
-                root.transform.localScale = Vector3.one;
+                root.transform.localScale = authorScale;
 
                 // Add NetworkIdentity
                 var netId = root.GetComponent<NetworkIdentity>();

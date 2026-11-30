@@ -292,9 +292,106 @@ namespace WildBunch.Networking.World
             {
                 if (newIdx >= 0 && newIdx < GameManager.Instance.bankDossiers.Length)
                 {
-                    GameManager.Instance.selectedDossier = GameManager.Instance.bankDossiers[newIdx];
-                    Debug.Log($"[NetworkWorldState] Synced chosen dossier from host: {GameManager.Instance.selectedDossier.bankName}");
+                    var dossier = GameManager.Instance.bankDossiers[newIdx];
+                    foreach (var d in GameManager.Instance.bankDossiers) d.Deselect();
+                    dossier.Select();
+                    GameManager.Instance.selectedDossier = dossier;
+                    Debug.Log($"[NetworkWorldState] Synced chosen dossier from host: {dossier.bankName}");
+
+                    if (HeistUI.Instance != null)
+                    {
+                        HeistUI.Instance.ShowNotification($"Хост выбрал банк: {dossier.bankName} (Сложность: {dossier.difficultyLevel})", new Color(1f, 0.85f, 0.2f, 1f));
+                    }
                 }
+            }
+        }
+
+        private Coroutine m_DepartureCountdownCoroutine = null;
+        public bool IsDepartureCountdownActive => m_DepartureCountdownCoroutine != null;
+
+        [Server]
+        public void ServerStartDepartureCountdown(string title, System.Action onComplete, float duration = 5f)
+        {
+            if (m_DepartureCountdownCoroutine != null)
+            {
+                Debug.LogWarning("[NetworkWorldState] Departure countdown already running!");
+                return;
+            }
+            m_DepartureCountdownCoroutine = StartCoroutine(DepartureCountdownRoutine(title, onComplete, duration));
+        }
+
+        private System.Collections.IEnumerator DepartureCountdownRoutine(string title, System.Action onComplete, float duration)
+        {
+            int totalSeconds = Mathf.CeilToInt(duration);
+            for (int s = totalSeconds; s > 0; s--)
+            {
+                RpcShowDepartureCountdown(title, s);
+                yield return new WaitForSeconds(1.0f);
+            }
+
+            RpcShowDepartureCountdown(title, 0);
+            yield return new WaitForSeconds(0.25f);
+            m_DepartureCountdownCoroutine = null;
+            onComplete?.Invoke();
+        }
+
+        [ClientRpc]
+        public void RpcShowDepartureCountdown(string title, int secondsRemaining)
+        {
+            if (HeistUI.Instance != null)
+            {
+                if (secondsRemaining > 0)
+                {
+                    Color col = secondsRemaining <= 2 ? new Color(1f, 0.35f, 0.25f, 1f) : new Color(1f, 0.85f, 0.2f, 1f);
+                    HeistUI.Instance.ShowNotification($"{title}\nОтправление через: {secondsRemaining}с", col);
+                    if (GameManager.Instance != null && GameManager.Instance.heistUI != null)
+                    {
+                        GameManager.Instance.heistUI.SetInteractionText($"<color=yellow>{title} (Отправление через {secondsRemaining}с)</color>");
+                    }
+                }
+                else
+                {
+                    HeistUI.Instance.ShowNotification($"{title}\nОтправление!", new Color(0.2f, 1f, 0.45f, 1f));
+                    if (GameManager.Instance != null && GameManager.Instance.heistUI != null)
+                    {
+                        GameManager.Instance.heistUI.SetInteractionText("");
+                    }
+                }
+            }
+        }
+
+        [ClientRpc]
+        public void RpcSyncOperationStarted(string presetName, int day, int quota, int seed)
+        {
+            if (Mirror.NetworkServer.active) return; // Host already initialized locally
+
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.isInLobby = false;
+                GameManager.Instance.currentDay = day;
+                GameManager.Instance.operationTargetQuota = quota;
+
+                if (LevelGenerator.Instance != null && LevelGenerator.Instance.activePreset != null && LevelGenerator.Instance.activePreset.levelName == presetName)
+                {
+                    GameManager.Instance.activeOperationPreset = LevelGenerator.Instance.activePreset;
+                }
+                else
+                {
+                    LevelPreset[] presets = Resources.FindObjectsOfTypeAll<LevelPreset>();
+                    foreach (var p in presets)
+                    {
+                        if (p != null && p.levelName == presetName)
+                        {
+                            GameManager.Instance.activeOperationPreset = p;
+                            break;
+                        }
+                    }
+                }
+
+                Random.InitState(seed);
+                GameManager.Instance.SetupDossiers();
+                GameManager.Instance.onMoneyChanged?.Invoke();
+                Debug.Log($"[NetworkWorldState] Client synchronized operation started: {presetName}, Day {day}, Quota ${quota}, Seed {seed}");
             }
         }
 
@@ -440,6 +537,93 @@ namespace WildBunch.Networking.World
             }
 
             return best;
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPickupWorldEquipmentAtPosition(Vector3 pos)
+        {
+            WorldEquipment we = FindWorldEquipmentNear(pos);
+            if (we != null)
+            {
+                Destroy(we.gameObject);
+            }
+            RpcDestroyWorldEquipmentAtPosition(pos);
+        }
+
+        [ClientRpc]
+        public void RpcDestroyWorldEquipmentAtPosition(Vector3 pos)
+        {
+            WorldEquipment we = FindWorldEquipmentNear(pos);
+            if (we != null)
+            {
+                Destroy(we.gameObject);
+            }
+        }
+
+        private WorldEquipment FindWorldEquipmentNear(Vector3 pos)
+        {
+            WorldEquipment[] items = FindObjectsByType<WorldEquipment>(FindObjectsSortMode.None);
+            WorldEquipment best = null;
+            float minD = 2.5f;
+
+            foreach (var item in items)
+            {
+                if (item == null) continue;
+                float d = Vector3.Distance(item.transform.position, pos);
+                if (d < minD)
+                {
+                    minD = d;
+                    best = item;
+                }
+            }
+
+            return best;
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdSpawnDroppedEquipment(string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
+        {
+            RpcSpawnDroppedEquipment(itemName, pos, rot, linearVel, angularVel, money, weight);
+        }
+
+        [ClientRpc(includeOwner = false)]
+        public void RpcSpawnDroppedEquipment(string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
+        {
+            GameObject prefab = FindDropPrefabByName(itemName);
+            if (prefab != null)
+            {
+                GameObject obj = Instantiate(prefab, pos, rot);
+                WorldEquipment we = obj.GetComponent<WorldEquipment>();
+                if (we != null)
+                {
+                    we.storedMoney = money;
+                    we.storedWeight = weight;
+                    we.SetPickupCooldown(0.4f);
+                }
+
+                Rigidbody rb = obj.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.isKinematic = false;
+                    rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                    rb.interpolation = RigidbodyInterpolation.Interpolate;
+                    rb.linearVelocity = linearVel;
+                    rb.angularVelocity = angularVel;
+                }
+            }
+        }
+
+        private static GameObject FindDropPrefabByName(string itemName)
+        {
+            if (PlayerInventory.Instance != null && PlayerInventory.Instance.allPossibleItems != null)
+            {
+                var found = PlayerInventory.Instance.allPossibleItems.Find(i => i != null && i.itemData != null && i.itemData.itemName == itemName);
+                if (found != null && found.itemData.dropPrefab != null)
+                {
+                    return found.itemData.dropPrefab;
+                }
+            }
+            return null;
         }
 
         [Command(requiresAuthority = false)]
