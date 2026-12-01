@@ -93,6 +93,28 @@ public class LootItem : MonoBehaviour, IInteractable
         // Лут собирается в сумку (в руках или в слоте инвентаря)
         if (bag != null)
         {
+            // В сетевой игре подбор подтверждает Сервер (исключает дюп денег при одновременном нажатии E)
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+            {
+                bool hasSpace = GameManager.Instance == null || (GameManager.Instance.currentWeight + weight <= GameManager.Instance.maxWeight);
+                if (!hasSpace)
+                {
+                    Debug.Log("<color=red>[Loot] СУМКА ЗАПОЛНЕНА!</color>");
+                    if (HeistUI.Instance != null)
+                    {
+                        HeistUI.Instance.ShowNotification("Сумка переполнена!", new Color(1f, 0.35f, 0.35f, 1f));
+                        HeistUI.Instance.SetInteractionText("<color=red>Сумка переполнена!</color>");
+                    }
+                    return;
+                }
+
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdCollectLootAtPosition(transform.position);
+                }
+                return;
+            }
+
             if (bag.AddLoot(value, weight))
             {
                 string itemName = data != null ? data.itemName : "Loot";
@@ -115,6 +137,7 @@ public class LootItem : MonoBehaviour, IInteractable
                 }
                 
                 PlayPickUpSound();
+
                 Destroy(gameObject);
             }
             else

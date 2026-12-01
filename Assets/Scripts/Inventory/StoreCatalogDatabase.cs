@@ -40,4 +40,13 @@ public class StoreCatalogDatabase : ScriptableObject
         if (cat == ShopCategory.All) return new List<StoreCatalogEntry>(items);
         return items.FindAll(e => e != null && e.category == cat);
     }
+
+    public ItemData GetItemByName(string name)
+    {
+        if (items == null || string.IsNullOrEmpty(name)) return null;
+        var entry = items.Find(e => e != null && e.itemData != null && 
+            (string.Equals(e.itemData.itemName, name, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(e.itemData.name, name, StringComparison.OrdinalIgnoreCase)));
+        return entry != null ? entry.itemData : null;
+    }
 }

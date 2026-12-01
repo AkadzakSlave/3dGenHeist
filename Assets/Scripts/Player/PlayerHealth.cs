@@ -1,12 +1,16 @@
 using UnityEngine;
 using UnityEngine.Events;
 
-public class PlayerHealth : MonoBehaviour
+public class PlayerHealth : MonoBehaviour, IInteractable
 {
     [Header("Health")]
     public int maxHealth = 100;
     public int currentHealth = 100;
     public bool isDead = false;
+
+    [Header("Revive Settings")]
+    public float reviveDuration = 2.5f;
+    private float currentReviveTimer = 0f;
 
     [Header("Events")]
     public UnityEvent onDamaged;
@@ -68,7 +72,7 @@ public class PlayerHealth : MonoBehaviour
         onHealed?.Invoke();
         UpdateHealthUI();
 
-        if (HeistUI.Instance != null && healed > 0)
+        if (IsLocalPlayer() && HeistUI.Instance != null && healed > 0)
         {
             HeistUI.Instance.ShowNotification($"+{healed} HP", new Color(0.2f, 1.0f, 0.55f, 1f));
         }
@@ -88,6 +92,20 @@ public class PlayerHealth : MonoBehaviour
         onDamaged?.Invoke();
         UpdateHealthUI();
 
+        // Синхронизация здоровья через NetworkPlayerIdentity
+        var netPlayer = GetComponent<WildBunch.Networking.Players.NetworkPlayerIdentity>();
+        if (netPlayer != null)
+        {
+            if (Mirror.NetworkServer.active)
+            {
+                netPlayer.ServerApplyHealth(currentHealth, currentHealth <= 0);
+            }
+            else if (Mirror.NetworkClient.active && IsLocalPlayer())
+            {
+                netPlayer.CmdRequestDamage(damage);
+            }
+        }
+
         if (currentHealth <= 0)
         {
             Die();
@@ -102,10 +120,20 @@ public class PlayerHealth : MonoBehaviour
         {
             currentHealth = maxHealth;
         }
+        else
+        {
+            currentHealth = Mathf.Max(currentHealth, 40);
+        }
 
         SetPlayerControlEnabled(true);
         onRevived?.Invoke();
         UpdateHealthUI();
+
+        var netPlayer = GetComponent<WildBunch.Networking.Players.NetworkPlayerIdentity>();
+        if (netPlayer != null && Mirror.NetworkServer.active)
+        {
+            netPlayer.ServerApplyHealth(currentHealth, false);
+        }
     }
 
     public void Die()
@@ -121,11 +149,104 @@ public class PlayerHealth : MonoBehaviour
         onDeath?.Invoke();
         UpdateHealthUI();
 
+        var netPlayer = GetComponent<WildBunch.Networking.Players.NetworkPlayerIdentity>();
+        if (netPlayer != null && Mirror.NetworkServer.active)
+        {
+            netPlayer.ServerApplyHealth(0, true);
+        }
+
         RegisterWithGameManager();
         if (GameManager.Instance != null)
         {
             GameManager.Instance.NotifyPlayerDied(this);
         }
+    }
+
+    public string GetInteractText()
+    {
+        if (isDead && !IsLocalPlayer())
+        {
+            var netIdentity = GetComponent<WildBunch.Networking.Players.NetworkPlayerIdentity>();
+            string pName = netIdentity != null ? netIdentity.PlayerName : "напарника";
+            return $"Поднять {pName} [Зажмите E]";
+        }
+        return "";
+    }
+
+    public void Interact()
+    {
+        if (isDead && !IsLocalPlayer())
+        {
+            ReviveTeammate();
+        }
+    }
+
+    public void ProcessHoldRevive(float deltaTime, bool isHoldingE, Vector3 reviverPos)
+    {
+        if (!isDead)
+        {
+            CancelHoldRevive();
+            return;
+        }
+
+        if (Vector3.Distance(transform.position, reviverPos) > 4.5f)
+        {
+            CancelHoldRevive();
+            return;
+        }
+
+        if (isHoldingE)
+        {
+            currentReviveTimer += deltaTime;
+            float progress = Mathf.Clamp01(currentReviveTimer / reviveDuration);
+            if (HeistUI.Instance != null)
+            {
+                var netIdentity = GetComponent<WildBunch.Networking.Players.NetworkPlayerIdentity>();
+                string pName = netIdentity != null ? netIdentity.PlayerName : "напарника";
+                HeistUI.Instance.SetInteractionProgress(progress, $"Поднятие {pName}...");
+            }
+
+            if (currentReviveTimer >= reviveDuration)
+            {
+                currentReviveTimer = 0f;
+                if (HeistUI.Instance != null)
+                {
+                    HeistUI.Instance.HideInteractionProgress();
+                }
+                ReviveTeammate();
+            }
+        }
+        else
+        {
+            CancelHoldRevive();
+        }
+    }
+
+    public void CancelHoldRevive()
+    {
+        if (currentReviveTimer > 0f)
+        {
+            currentReviveTimer = 0f;
+            if (HeistUI.Instance != null)
+            {
+                HeistUI.Instance.HideInteractionProgress();
+            }
+        }
+    }
+
+    private void ReviveTeammate()
+    {
+        var netIdentity = GetComponent<Mirror.NetworkIdentity>();
+        if (netIdentity != null)
+        {
+            var localPlayer = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance;
+            if (localPlayer != null)
+            {
+                localPlayer.CmdRevivePlayer(netIdentity.netId);
+                return;
+            }
+        }
+        Revive(false);
     }
 
     private void SetPlayerControlEnabled(bool isEnabled)
@@ -136,8 +257,24 @@ public class PlayerHealth : MonoBehaviour
         if (characterController != null) characterController.enabled = isEnabled;
     }
 
+    public bool IsLocalPlayer()
+    {
+        if (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return true;
+        }
+        var netIdentity = GetComponent<Mirror.NetworkIdentity>();
+        if (netIdentity != null)
+        {
+            return netIdentity.isLocalPlayer;
+        }
+        return true;
+    }
+
     private void UpdateHealthUI()
     {
+        if (!IsLocalPlayer()) return;
+
         if (GameManager.Instance != null && GameManager.Instance.heistUI != null)
         {
             GameManager.Instance.heistUI.UpdateHealth(currentHealth, maxHealth);

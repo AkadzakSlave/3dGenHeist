@@ -159,6 +159,45 @@ public class TeamStorageManager : MonoBehaviour
         return result;
     }
 
+    public string SerializeStorage()
+    {
+        var list = new List<string>();
+        foreach (var kvp in ownedItems)
+        {
+            if (kvp.Key != null && kvp.Value > 0)
+            {
+                list.Add($"{kvp.Key.itemName}:{kvp.Value}");
+            }
+        }
+        return string.Join(";", list);
+    }
+
+    public void DeserializeStorage(string data)
+    {
+        ownedItems.Clear();
+        if (!string.IsNullOrEmpty(data))
+        {
+            string[] pairs = data.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var pair in pairs)
+            {
+                string[] parts = pair.Split(':');
+                if (parts.Length == 2 && int.TryParse(parts[1], out int count) && count > 0)
+                {
+                    ItemData found = catalog != null ? catalog.GetItemByName(parts[0]) : null;
+                    if (found == null && PlayerInventory.Instance != null)
+                    {
+                        found = PlayerInventory.Instance.FindItemDataByName(parts[0]);
+                    }
+                    if (found != null)
+                    {
+                        ownedItems[found] = count;
+                    }
+                }
+            }
+        }
+        onStorageChanged?.Invoke();
+    }
+
     // Extension Hooks
     public bool IsItemUnlocked(StoreCatalogEntry entry)
     {
@@ -184,6 +223,9 @@ public class TeamStorageManager : MonoBehaviour
 
     private void SyncStorageMultiplayer()
     {
-        // Placeholder hook for NGO NetworkVariable / ServerRpc synchronization
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncTeamStorage(SerializeStorage());
+        }
     }
 }

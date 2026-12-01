@@ -572,6 +572,14 @@ public class WeaponItem : EquipableItem
             }
 
             SpawnLaserTracer(tracerOrigin, hitPoint);
+            if (i == 0 && (Mirror.NetworkClient.active || Mirror.NetworkServer.active))
+            {
+                var itemSync = GetComponentInParent<WildBunch.Networking.Players.NetworkItemSync>();
+                if (itemSync != null)
+                {
+                    itemSync.NotifyWeaponFired(tracerOrigin, hitPoint);
+                }
+            }
         }
 
         UpdateWeaponUI();
@@ -580,6 +588,40 @@ public class WeaponItem : EquipableItem
         {
             StartReload();
         }
+    }
+
+    public void PlayRemoteFireEffects(Vector3 origin, Vector3 hitPoint)
+    {
+        Vector3 soundPos = muzzlePoint != null ? muzzlePoint.position : origin;
+        try
+        {
+            FMOD.Studio.EventInstance fireInst = !fireEvent.IsNull
+                ? RuntimeManager.CreateInstance(fireEvent)
+                : RuntimeManager.CreateInstance("event:/Weapons/Weapon_Fire");
+
+            float pitch = 1.0f;
+            float paramType = 0f;
+            switch (weaponProfile)
+            {
+                case FMODWeaponType.SMG: pitch = 1.26f; break;
+                case FMODWeaponType.Pistol: pitch = 1.08f; break;
+                case FMODWeaponType.Shotgun_Lever:
+                case FMODWeaponType.Shotgun_Double: pitch = 0.82f; break;
+                default: paramType = (float)weaponProfile; break;
+            }
+
+            fireInst.setParameterByName("WeaponType", paramType);
+            fireInst.setPitch(pitch);
+            fireInst.set3DAttributes(RuntimeUtils.To3DAttributes(soundPos));
+            fireInst.start();
+            fireInst.release();
+        }
+        catch { }
+
+        if (muzzleFlash != null) muzzleFlash.Play();
+        TriggerMuzzleLight();
+        if (animator != null) animator.SetTrigger("Fire");
+        SpawnLaserTracer(soundPos, hitPoint);
     }
 
     private void PlayBulletImpact(RaycastHit hit)

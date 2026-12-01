@@ -99,6 +99,8 @@ public class MainMenuUI : MonoBehaviour
 
     private System.Collections.IEnumerator StartGameRoutine()
     {
+        Time.timeScale = 1.0f;
+
         if (GameManager.Instance != null && GameManager.Instance.heistUI != null)
         {
             GameManager.Instance.heistUI.ShowLoadingScreen();
@@ -112,7 +114,7 @@ public class MainMenuUI : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
-        yield return new WaitForSeconds(0.4f);
+        yield return new WaitForSecondsRealtime(0.4f);
 
         if (GameManager.Instance != null && GameManager.Instance.heistUI != null)
         {

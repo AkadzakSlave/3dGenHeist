@@ -32,32 +32,55 @@ public class PlayerBodyVisibility : MonoBehaviour
 
     public void CacheAndApply()
     {
+        if (itemsInHandRoot == null)
+        {
+            var pi = GetComponent<PlayerInteraction>();
+            if (pi != null && pi.itemHolderRoot != null)
+            {
+                itemsInHandRoot = pi.itemHolderRoot;
+            }
+            if (itemsInHandRoot == null)
+            {
+                itemsInHandRoot = transform.Find("ItemsInHand");
+            }
+        }
+
         bodyRenderers.Clear();
         Renderer[] allRenderers = GetComponentsInChildren<Renderer>(true);
+
+        PlayerInventory inv = GetComponent<PlayerInventory>();
+        if (inv == null) inv = PlayerInventory.Instance;
 
         foreach (var rend in allRenderers)
         {
             if (rend == null) continue;
 
+            bool isItem = false;
+
             // Исключаем предметы от 1-го лица
             if (itemsInHandRoot != null && rend.transform.IsChildOf(itemsInHandRoot))
             {
-                continue;
+                isItem = true;
             }
 
             // Исключаем любые предметы из инвентаря
-            if (PlayerInventory.Instance != null && PlayerInventory.Instance.allPossibleItems != null)
+            if (!isItem && inv != null && inv.allPossibleItems != null)
             {
-                bool isInventoryItem = false;
-                foreach (var item in PlayerInventory.Instance.allPossibleItems)
+                foreach (var item in inv.allPossibleItems)
                 {
                     if (item != null && rend.transform.IsChildOf(item.transform))
                     {
-                        isInventoryItem = true;
+                        isItem = true;
                         break;
                     }
                 }
-                if (isInventoryItem) continue;
+            }
+
+            if (isItem)
+            {
+                // Предметы от первого лица ВСЕГДА должны быть видимы камере и отбрасывать тени
+                rend.shadowCastingMode = ShadowCastingMode.On;
+                continue;
             }
 
             bodyRenderers.Add(rend);

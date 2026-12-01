@@ -125,16 +125,43 @@ public class MolotovFireZone : MonoBehaviour
             yield return null;
         }
 
+        if (Mirror.NetworkServer.active)
+        {
+            var netId = GetComponent<Mirror.NetworkIdentity>();
+            if (netId != null && netId.netId != 0)
+            {
+                Mirror.NetworkServer.Destroy(gameObject);
+                yield break;
+            }
+        }
+        else if (Mirror.NetworkClient.active)
+        {
+            // Клиент ждёт серверного удаления через Mirror
+            yield break;
+        }
+
         Destroy(gameObject);
     }
 
     private IEnumerator DamageRoutine()
     {
+        // В сети урон от огня наносит ТОЛЬКО Сервер
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            yield break;
+        }
+
         float timer = 0f;
+        var damagedPlayers = new System.Collections.Generic.HashSet<PlayerHealth>();
+        var damagedEnemies = new System.Collections.Generic.HashSet<EnemyHealth>();
+
         while (timer < duration)
         {
             yield return new WaitForSeconds(damageInterval);
             timer += damageInterval;
+
+            damagedPlayers.Clear();
+            damagedEnemies.Clear();
 
             Collider[] hits = Physics.OverlapSphere(transform.position, currentRadius);
             foreach (var hit in hits)
@@ -143,7 +170,7 @@ public class MolotovFireZone : MonoBehaviour
 
                 // Damage Enemy
                 EnemyHealth enemy = hit.GetComponentInParent<EnemyHealth>();
-                if (enemy != null)
+                if (enemy != null && damagedEnemies.Add(enemy))
                 {
                     int enemyTickDmg = Mathf.Max(1, Mathf.RoundToInt(enemyDamagePerSec * damageInterval));
                     enemy.TakeDamage(enemyTickDmg);
@@ -152,12 +179,12 @@ public class MolotovFireZone : MonoBehaviour
 
                 // Damage Player (reduced fire DMG)
                 PlayerHealth player = hit.GetComponentInParent<PlayerHealth>();
-                if (player != null)
+                if (player != null && damagedPlayers.Add(player))
                 {
                     int playerTickDmg = Mathf.Max(1, Mathf.RoundToInt(playerDamagePerSec * damageInterval));
                     player.TakeDamage(playerTickDmg);
 
-                    if (HeistUI.Instance != null && Time.time - lastBurnNotificationTime > 1.8f)
+                    if (player.IsLocalPlayer() && HeistUI.Instance != null && Time.time - lastBurnNotificationTime > 1.8f)
                     {
                         lastBurnNotificationTime = Time.time;
                         HeistUI.Instance.ShowNotification("Ожог!", new Color(1f, 0.38f, 0.15f, 1f));

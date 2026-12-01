@@ -3,6 +3,8 @@ using UnityEngine.UI;
 
 public class InventoryUI : MonoBehaviour
 {
+    public static InventoryUI Instance { get; private set; }
+
     [System.Serializable]
     public class SlotUI
     {
@@ -15,6 +17,11 @@ public class InventoryUI : MonoBehaviour
     [Header("UI Slots")]
     [Tooltip("0 - Инструмент, 1 - Оружие")]
     public SlotUI[] uiSlots = new SlotUI[2];
+
+    private void Awake()
+    {
+        Instance = this;
+    }
 
     private void Start()
     {
@@ -29,6 +36,8 @@ public class InventoryUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (Instance == this) Instance = null;
+
         if (PlayerInventory.Instance != null)
         {
             PlayerInventory.Instance.onInventoryChanged.RemoveListener(UpdateUI);

@@ -112,9 +112,19 @@ public class StoreUI : MonoBehaviour
         {
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.sessionMoney += 1000;
-                GameManager.Instance.onMoneyChanged?.Invoke();
-                if (isOpen) RefreshUI();
+                if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                {
+                    if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                    {
+                        WildBunch.Networking.World.NetworkWorldState.Instance.CmdCheatAddMoney(1000);
+                    }
+                }
+                else
+                {
+                    GameManager.Instance.sessionMoney += 1000;
+                    GameManager.Instance.onMoneyChanged?.Invoke();
+                    if (isOpen) RefreshUI();
+                }
                 Debug.Log($"<color=green>[Cheat] Добавлено +$1000! Текущий баланс: ${GameManager.Instance.sessionMoney}</color>");
             }
         }
@@ -282,7 +292,39 @@ public class StoreUI : MonoBehaviour
             return false;
         }
 
-        // Списываем деньги
+        // Проверяем, может ли предмет быть принят: в руки или на склад банды
+        bool canEquipInHand = false;
+        if (PlayerInventory.Instance != null && PlayerInventory.Instance.slots != null)
+        {
+            int slotIdx = (int)item.itemType;
+            if (slotIdx >= 0 && slotIdx < PlayerInventory.Instance.slots.Length)
+            {
+                if (PlayerInventory.Instance.slots[slotIdx] == null)
+                {
+                    canEquipInHand = true;
+                }
+            }
+        }
+
+        bool canAddToStorage = TeamStorageManager.Instance != null && TeamStorageManager.Instance.CanAddItem(item, 1);
+
+        if (!canEquipInHand && !canAddToStorage)
+        {
+            Debug.LogWarning($"[StoreUI] Невозможно купить {item.itemName}: слот инвентаря занят, а на складе достигнут лимит вместимости!");
+            return false;
+        }
+
+        // В сетевой игре покупку подтверждает и проводит Сервер
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdBuyDirectItem(item.itemName, price, canEquipInHand);
+                return true;
+            }
+        }
+
+        // Списываем деньги (оффлайн)
         if (GameManager.Instance != null)
         {
             GameManager.Instance.sessionMoney -= price;
@@ -322,6 +364,27 @@ public class StoreUI : MonoBehaviour
         if (shoppingCart.Count == 0 || TeamStorageManager.Instance == null) return;
 
         int total = CalculateTotalCost();
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                var pairs = new List<string>();
+                foreach (var kvp in shoppingCart)
+                {
+                    if (kvp.Key != null && kvp.Value > 0)
+                    {
+                        pairs.Add($"{kvp.Key.itemName}:{kvp.Value}");
+                    }
+                }
+                string serialized = string.Join(";", pairs);
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdPurchaseCart(serialized, total);
+                shoppingCart.Clear();
+                RefreshStoreTab();
+                RefreshLoadoutUI();
+                return;
+            }
+        }
+
         List<KeyValuePair<ItemData, int>> itemsToBuy = new List<KeyValuePair<ItemData, int>>();
         foreach (var kvp in shoppingCart)
         {
@@ -350,6 +413,15 @@ public class StoreUI : MonoBehaviour
         {
             Debug.LogWarning("[StoreUI] Боезапас данного типа уже полон!");
             return;
+        }
+
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdBuyAmmo((int)type, amount, cost);
+                return;
+            }
         }
 
         GameManager.Instance.sessionMoney -= cost;

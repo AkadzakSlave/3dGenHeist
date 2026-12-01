@@ -2,8 +2,9 @@ using UnityEngine;
 using UnityEngine.AI;
 using FMODUnity;
 using FMOD.Studio;
+using Mirror;
 
-public class PlacedBarricade : MonoBehaviour
+public class PlacedBarricade : NetworkBehaviour
 {
     [Header("Barricade Health")]
     public int maxHealth = 100;
@@ -66,7 +67,7 @@ public class PlacedBarricade : MonoBehaviour
         hasBeenAttempted = true;
         Debug.Log($"[Barricade] 🛡️ Patrol exit at '{doorName}' was BLOCKED by Barricade! Patrol spawn cancelled.");
         BreakBarricade();
-        return true; // Successfully blocked this first exit attempt
+        return true;
     }
 
     public void BreakBarricade()
@@ -74,9 +75,32 @@ public class PlacedBarricade : MonoBehaviour
         if (isBroken) return;
         isBroken = true;
 
+        if (NetworkClient.active || NetworkServer.active)
+        {
+            if (isServer)
+            {
+                RpcPlayBreakEffects(transform.position);
+                NetworkServer.Destroy(gameObject);
+            }
+        }
+        else
+        {
+            PlayLocalEffects(transform.position);
+            Destroy(gameObject);
+        }
+    }
+
+    [ClientRpc]
+    private void RpcPlayBreakEffects(Vector3 pos)
+    {
+        PlayLocalEffects(pos);
+    }
+
+    private void PlayLocalEffects(Vector3 pos)
+    {
         if (breakEffectPrefab != null)
         {
-            Instantiate(breakEffectPrefab, transform.position, Quaternion.identity);
+            Instantiate(breakEffectPrefab, pos, Quaternion.identity);
         }
 
         if (!breakSound.IsNull)
@@ -88,6 +112,5 @@ public class PlacedBarricade : MonoBehaviour
         }
 
         Debug.Log("[Barricade] Barricade broken into pieces!");
-        Destroy(gameObject);
     }
 }

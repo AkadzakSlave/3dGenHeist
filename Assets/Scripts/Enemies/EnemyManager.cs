@@ -62,6 +62,12 @@ public class EnemyManager : MonoBehaviour
 
     private void Update()
     {
+        // В сетевом режиме логикой спавна и волн управляет исключительно хост (Server)
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return;
+        }
+
         // Отладочный вызов штурма полиции клавишей F6 для быстрого тестирования
         if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f6Key.wasPressedThisFrame)
         {
@@ -200,6 +206,11 @@ public class EnemyManager : MonoBehaviour
 
     public void BeginHeist()
     {
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return;
+        }
+
         if (isHeistInitialized)
         {
             return;
@@ -244,11 +255,28 @@ public class EnemyManager : MonoBehaviour
 
     public void ClearActiveEnemies()
     {
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            activeEnemies.Clear();
+            activePoliceUnits.Clear();
+            currentEnemyCount = 0;
+            activePoliceCount = 0;
+            return;
+        }
+
         foreach (var enemy in new List<EnemyController>(activeEnemies))
         {
             if (enemy != null)
             {
-                Destroy(enemy.gameObject);
+                var netId = enemy.GetComponent<Mirror.NetworkIdentity>();
+                if (Mirror.NetworkServer.active && netId != null && netId.netId != 0)
+                {
+                    Mirror.NetworkServer.Destroy(enemy.gameObject);
+                }
+                else
+                {
+                    Destroy(enemy.gameObject);
+                }
             }
         }
 
@@ -530,7 +558,14 @@ public class EnemyManager : MonoBehaviour
                 targetPos = hit.position;
             }
 
-            GameObject enemyObj = Instantiate(prefab, targetPos, spawnPoint.rotation, transform);
+            GameObject enemyObj = Mirror.NetworkServer.active
+                ? Instantiate(prefab, targetPos, spawnPoint.rotation)
+                : Instantiate(prefab, targetPos, spawnPoint.rotation, transform);
+            if (Mirror.NetworkServer.active)
+            {
+                var netId = enemyObj.GetComponent<Mirror.NetworkIdentity>();
+                if (netId != null) Mirror.NetworkServer.Spawn(enemyObj);
+            }
             EnemyController enemy = enemyObj.GetComponentInChildren<EnemyController>();
 
             if (enemy != null)
@@ -580,7 +615,14 @@ public class EnemyManager : MonoBehaviour
                 targetPos = hit.position;
             }
 
-            GameObject enemyObj = Instantiate(prefab, targetPos, spawnPoint.rotation, transform);
+            GameObject enemyObj = Mirror.NetworkServer.active
+                ? Instantiate(prefab, targetPos, spawnPoint.rotation)
+                : Instantiate(prefab, targetPos, spawnPoint.rotation, transform);
+            if (Mirror.NetworkServer.active)
+            {
+                var netId = enemyObj.GetComponent<Mirror.NetworkIdentity>();
+                if (netId != null) Mirror.NetworkServer.Spawn(enemyObj);
+            }
             EnemyController enemy = enemyObj.GetComponentInChildren<EnemyController>();
 
             if (enemy != null)

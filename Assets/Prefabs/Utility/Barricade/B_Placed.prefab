@@ -223,6 +223,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
       insertIndex: -1
       addedObject: {fileID: -1338782151044740630}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1449041374668103285}
   m_SourcePrefab: {fileID: 100100000, guid: 2068a4a668e5f6047829bb29d50f8ab0, type: 3}
 --- !u!4 &2729179989681974949 stripped
 Transform:
@@ -246,8 +249,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d6279428770c0c74cad487f84de0a7a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlacedBarricade
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+  maxHealth: 100
+  currentHealth: 100
   breakEffectPrefab: {fileID: 3254969374517792218, guid: c6a8276f31f7c194fa5cc996bfd2800a, type: 3}
   breakSound:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  hitSound:
     Guid:
       Data1: 0
       Data2: 0
@@ -271,3 +287,20 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0, z: 0}
   m_TimeToStationary: 0.5
+--- !u!114 &1449041374668103285
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3356358273915253791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b91ecbcc199f4492b9a91e820070131, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
+  sceneId: 0
+  _assetId: 465409723
+  serverOnly: 0
+  visibility: 0
+  hasSpawned: 0

@@ -1,6 +1,7 @@
 using UnityEngine;
 using FMODUnity;
 using FMOD.Studio;
+using Mirror;
 
 public class WorldEquipment : MonoBehaviour, IInteractable
 {
@@ -27,8 +28,66 @@ public class WorldEquipment : MonoBehaviour, IInteractable
         pickupCooldownUntil = Time.time + duration;
     }
 
+    private void Start()
+    {
+        IgnoreAllPlayerCollisions();
+    }
+
+    private void OnEnable()
+    {
+        IgnoreAllPlayerCollisions();
+    }
+
+    /// <summary>
+    /// Делает выброшенный предмет «прозрачным» для всех игроков (как в Lethal Company / MIMESIS):
+    /// предмет физически падает на пол и отскакивает от стен, но никогда не толкает игроков и не мешает ходьбе.
+    /// </summary>
+    public void IgnoreAllPlayerCollisions()
+    {
+        Collider[] myCols = GetComponentsInChildren<Collider>(true);
+        if (myCols == null || myCols.Length == 0) return;
+
+        // Игнорируем все CharacterController
+        CharacterController[] controllers = FindObjectsByType<CharacterController>();
+        foreach (var cc in controllers)
+        {
+            if (cc == null) continue;
+            foreach (var col in myCols)
+            {
+                if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, cc, true);
+            }
+        }
+
+        // Игнорируем все коллайдеры на телах игроков
+        PlayerMovement[] players = FindObjectsByType<PlayerMovement>();
+        foreach (var pm in players)
+        {
+            if (pm == null) continue;
+            Collider[] pCols = pm.GetComponentsInChildren<Collider>(true);
+            foreach (var pCol in pCols)
+            {
+                if (pCol == null || pCol.isTrigger) continue;
+                foreach (var col in myCols)
+                {
+                    if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, pCol, true);
+                }
+            }
+        }
+    }
+
     private void OnCollisionEnter(Collision collision)
     {
+        // Если всё-таки коснулись нового игрока — мгновенно отключаем коллизию с ним
+        if (collision.collider != null && (collision.collider is CharacterController || collision.collider.GetComponentInParent<PlayerMovement>() != null))
+        {
+            Collider[] myCols = GetComponentsInChildren<Collider>(true);
+            foreach (var col in myCols)
+            {
+                if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, collision.collider, true);
+            }
+            return;
+        }
+
         if (dropSound.IsNull) return;
         
         // Защита от спама звуком (задержка 0.5с между ударами)
@@ -64,23 +123,51 @@ public class WorldEquipment : MonoBehaviour, IInteractable
     {
         if (!CanPickup) return;
 
+        // 1. Стойка со снаряжением в Лобби
+        if (isFromTeamStorage)
+        {
+            if (NetworkClient.active || NetworkServer.active)
+            {
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemData != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdTakeItemFromStorage(itemData.itemName);
+                }
+            }
+            else
+            {
+                if (PlayerInventory.Instance != null && itemData != null && PlayerInventory.Instance.PickupItem(itemData))
+                {
+                    if (TeamStorageManager.Instance != null)
+                    {
+                        TeamStorageManager.Instance.RemoveItem(itemData, 1);
+                    }
+                }
+            }
+            return;
+        }
+
+        // 2. Сетевой предмет в мире (Server-Authoritative Pickup)
+        var netIdentity = GetComponent<NetworkIdentity>();
+        if ((NetworkClient.active || NetworkServer.active) && netIdentity != null && netIdentity.netId != 0)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipment(netIdentity.netId);
+            }
+            return;
+        }
+
+        // 3. Одиночный режим / Оффлайн подбор
         if (PlayerInventory.Instance != null && itemData != null)
         {
-            // Пытаемся подобрать предмет
             if (PlayerInventory.Instance.PickupItem(itemData))
             {
-                // Если это сумка и в ней были деньги (с пола) - переносим их в инвентарь
-                BagTool bag = GameManager.Instance.GetHeldBag();
+                BagTool bag = GameManager.Instance != null ? GameManager.Instance.GetHeldBag() : null;
                 if (bag != null && itemData.itemType == ItemType.Tool)
                 {
                     bag.storedMoney = storedMoney;
                     bag.storedWeight = storedWeight;
                     Debug.Log($"[Persistent] Из сумки с пола извлечено: ${storedMoney}");
-                }
-
-                if (isFromTeamStorage && TeamStorageManager.Instance != null)
-                {
-                    TeamStorageManager.Instance.RemoveItem(itemData, 1);
                 }
 
                 Destroy(gameObject);

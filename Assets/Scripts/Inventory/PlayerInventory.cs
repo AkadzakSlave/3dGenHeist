@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Events;
@@ -148,24 +148,107 @@ public class PlayerInventory : MonoBehaviour
     [Header("Events")]
     public UnityEvent onInventoryChanged;
 
+    public bool IsLocalPlayer()
+    {
+        if (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return true;
+        }
+        var netIdentity = GetComponent<Mirror.NetworkIdentity>();
+        if (netIdentity != null)
+        {
+            return netIdentity.isLocalPlayer;
+        }
+        return true;
+    }
+
+    private bool isInputBound = false;
+
+    public void BindInput()
+    {
+        if (isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.SwitchSlotEvent += SwitchSlot;
+            inputReader.ScrollSlotEvent += OnScrollSlot;
+            inputReader.DropEvent += DropCurrentItem;
+            inputReader.PrimaryActionEvent += OnPrimaryActionTriggered;
+            isInputBound = true;
+        }
+    }
+
+    public void UnbindInput()
+    {
+        if (!isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.SwitchSlotEvent -= SwitchSlot;
+            inputReader.ScrollSlotEvent -= OnScrollSlot;
+            inputReader.DropEvent -= DropCurrentItem;
+            inputReader.PrimaryActionEvent -= OnPrimaryActionTriggered;
+            isInputBound = false;
+        }
+    }
+
+    public void InitializeLocalPlayer()
+    {
+        Instance = this;
+        UnbindInput();
+        BindInput();
+
+        if (autoEquipDefaultLoadout)
+        {
+            EnsureDefaultLoadout();
+        }
+
+        if (GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
+        {
+            GameManager.Instance.onMoneyChanged.RemoveListener(RefreshActiveItemUI);
+            GameManager.Instance.onMoneyChanged.AddListener(RefreshActiveItemUI);
+        }
+
+        if (HeistUI.Instance != null)
+        {
+            onInventoryChanged.RemoveListener(HeistUI.Instance.UpdateUI);
+            onInventoryChanged.AddListener(HeistUI.Instance.UpdateUI);
+            HeistUI.Instance.UpdateUI();
+        }
+
+        if (InventoryUI.Instance != null)
+        {
+            onInventoryChanged.RemoveListener(InventoryUI.Instance.UpdateUI);
+            onInventoryChanged.AddListener(InventoryUI.Instance.UpdateUI);
+            InventoryUI.Instance.UpdateUI();
+        }
+
+        RefreshActiveItemUI();
+        UpdateWeaponText();
+        onInventoryChanged?.Invoke();
+        Debug.Log("[PlayerInventory] Local player inventory successfully initialized and bound.");
+    }
+
     private void Awake()
     {
-        if (Instance == null)
+        if (IsLocalPlayer())
         {
             Instance = this;
-            if (slots == null || slots.Length < 3)
-            {
-                System.Array.Resize(ref slots, 3);
-            }
         }
-        else
+
+        if (slots == null || slots.Length < 3)
         {
-            Destroy(gameObject);
+            System.Array.Resize(ref slots, 3);
         }
     }
 
     private void OnDestroy()
     {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+
+        UnbindInput();
+
         if (GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
         {
             GameManager.Instance.onMoneyChanged.RemoveListener(RefreshActiveItemUI);
@@ -174,24 +257,15 @@ public class PlayerInventory : MonoBehaviour
 
     private void OnEnable()
     {
-        if (inputReader != null)
+        if (IsLocalPlayer())
         {
-            inputReader.SwitchSlotEvent += SwitchSlot;
-            inputReader.ScrollSlotEvent += OnScrollSlot;
-            inputReader.DropEvent += DropCurrentItem;
-            inputReader.PrimaryActionEvent += OnPrimaryActionTriggered;
+            BindInput();
         }
     }
 
     private void OnDisable()
     {
-        if (inputReader != null)
-        {
-            inputReader.SwitchSlotEvent -= SwitchSlot;
-            inputReader.ScrollSlotEvent -= OnScrollSlot;
-            inputReader.DropEvent -= DropCurrentItem;
-            inputReader.PrimaryActionEvent -= OnPrimaryActionTriggered;
-        }
+        UnbindInput();
     }
 
     private void OnScrollSlot(float scrollValue)
@@ -247,7 +321,7 @@ public class PlayerInventory : MonoBehaviour
         onInventoryChanged?.Invoke();
         UpdateWeaponText();
 
-        if (GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
+        if (IsLocalPlayer() && GameManager.Instance != null && GameManager.Instance.onMoneyChanged != null)
         {
             GameManager.Instance.onMoneyChanged.AddListener(RefreshActiveItemUI);
         }
@@ -521,93 +595,117 @@ public class PlayerInventory : MonoBehaviour
         Quaternion baseRotation = camForwardFlat.sqrMagnitude > 0.001f ? Quaternion.LookRotation(camForwardFlat) : Quaternion.identity;
         Quaternion dropRotation = baseRotation * Quaternion.Euler(customRotOffset);
 
-        if (itemToDrop.itemData != null && itemToDrop.itemData.dropPrefab != null)
+        Vector3 playerVel = playerMovement != null ? playerMovement.Velocity : Vector3.zero;
+        if (playerMovement != null && playerMovement.IsGrounded && playerVel.y < 0)
         {
-            GameObject droppedObj = Instantiate(itemToDrop.itemData.dropPrefab, targetDropPos, dropRotation);
+            playerVel.y = 0f;
+        }
 
-            // Center the physical collider precisely at targetDropPos, regardless of FBX pivot eccentricity
-            Collider dropCollider = droppedObj.GetComponentInChildren<Collider>();
-            if (dropCollider != null)
-            {
-                Vector3 centerWorldOffset = dropCollider.bounds.center - droppedObj.transform.position;
-                droppedObj.transform.position = targetDropPos - centerWorldOffset;
-            }
+        Vector3 throwVel = playerVel + cam.forward * dropThrowForce + Vector3.up * dropUpwardForce;
+        Vector3 throwTorque = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
 
-            // Ignore collisions between dropped item and player body + CharacterController
-            Collider[] playerColliders = GetComponentsInChildren<Collider>();
-            Collider[] dropColliders = droppedObj.GetComponentsInChildren<Collider>();
-            CharacterController cc = GetComponent<CharacterController>();
-            if (cc == null && playerMovement != null) cc = playerMovement.GetComponent<CharacterController>();
-
-            if (dropColliders != null)
-            {
-                foreach (var dCol in dropColliders)
-                {
-                    if (dCol == null) continue;
-                    if (cc != null) Physics.IgnoreCollision(dCol, cc, true);
-                    if (playerColliders != null)
-                    {
-                        foreach (var pCol in playerColliders)
-                        {
-                            if (pCol == null) continue;
-                            Physics.IgnoreCollision(dCol, pCol, true);
-                        }
-                    }
-                }
-            }
-
-            // Carry over bag contents
-            if (itemToDrop is BagTool bag)
-            {
-                WorldEquipment worldEq = droppedObj.GetComponent<WorldEquipment>();
-                if (worldEq != null)
-                {
-                    worldEq.storedMoney = bag.storedMoney;
-                    worldEq.storedWeight = bag.storedWeight;
-                }
-            }
-
-            // Setup pickup cooldown so player doesn't instantly re-pickup on the run
-            WorldEquipment we = droppedObj.GetComponent<WorldEquipment>();
-            if (we != null)
-            {
-                we.SetPickupCooldown(0.4f);
-            }
-
-            // CS2 physics toss: inherit player momentum, clean arc forward, stable rotation
-            Rigidbody rb = droppedObj.GetComponent<Rigidbody>();
-            if (rb != null)
-            {
-                rb.isKinematic = false;
-                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-                rb.interpolation = RigidbodyInterpolation.Interpolate;
-
-                // Let PhysX compute the natural center of mass and inertia tensor from the collider(s)
-                rb.ResetCenterOfMass();
-                rb.ResetInertiaTensor();
-
-                // Standard natural damping (allows object to topple and lay flat naturally)
-                rb.linearDamping = 0.05f;
-                rb.angularDamping = 0.05f;
-
-                // Inherit player velocity
-                Vector3 playerVel = playerMovement != null ? playerMovement.Velocity : Vector3.zero;
-                if (playerMovement != null && playerMovement.IsGrounded && playerVel.y < 0)
-                {
-                    playerVel.y = 0f;
-                }
-
-                Vector3 throwVel = playerVel + cam.forward * dropThrowForce + Vector3.up * dropUpwardForce;
-                rb.linearVelocity = throwVel;
-
-                // Natural toss with slight tumble so weapon smoothly falls flat according to its collider
-                rb.angularVelocity = cam.right * dropTorqueForce + Random.insideUnitSphere * 1.5f;
-            }
+        int storedMoney = 0;
+        int storedWeight = 0;
+        if (itemToDrop is BagTool bag)
+        {
+            storedMoney = bag.storedMoney;
+            storedWeight = bag.storedWeight;
         }
 
         string itemName = itemToDrop.itemData != null ? itemToDrop.itemData.itemName : itemToDrop.name;
         slots[slotIndex] = null;
+
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemToDrop.itemData != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdSpawnDroppedEquipment(
+                    itemName,
+                    targetDropPos,
+                    dropRotation,
+                    throwVel,
+                    throwTorque,
+                    storedMoney,
+                    storedWeight
+                );
+            }
+        }
+        else
+        {
+            SpawnLocalDroppedEquipment(itemToDrop.itemData, targetDropPos, dropRotation, throwVel, throwTorque, storedMoney, storedWeight);
+        }
+
         Debug.Log($"[Inventory] {itemName} dropped from slot {slotIndex}.");
+    }
+
+    private void SpawnLocalDroppedEquipment(ItemData itemData, Vector3 targetDropPos, Quaternion dropRotation, Vector3 throwVel, Vector3 throwTorque, int storedMoney, int storedWeight)
+    {
+        if (itemData == null || itemData.dropPrefab == null) return;
+        GameObject droppedObj = Instantiate(itemData.dropPrefab, targetDropPos, dropRotation);
+
+        Collider dropCollider = droppedObj.GetComponentInChildren<Collider>();
+        if (dropCollider != null)
+        {
+            Vector3 centerWorldOffset = dropCollider.bounds.center - droppedObj.transform.position;
+            droppedObj.transform.position = targetDropPos - centerWorldOffset;
+        }
+
+        Collider[] playerColliders = GetComponentsInChildren<Collider>();
+        Collider[] dropColliders = droppedObj.GetComponentsInChildren<Collider>();
+        CharacterController cc = GetComponent<CharacterController>();
+        if (cc == null && playerMovement != null) cc = playerMovement.GetComponent<CharacterController>();
+
+        if (dropColliders != null)
+        {
+            foreach (var dCol in dropColliders)
+            {
+                if (dCol == null) continue;
+                if (cc != null) Physics.IgnoreCollision(dCol, cc, true);
+                if (playerColliders != null)
+                {
+                    foreach (var pCol in playerColliders)
+                    {
+                        if (pCol == null) continue;
+                        Physics.IgnoreCollision(dCol, pCol, true);
+                    }
+                }
+            }
+        }
+
+        WorldEquipment we = droppedObj.GetComponent<WorldEquipment>();
+        if (we != null)
+        {
+            we.storedMoney = storedMoney;
+            we.storedWeight = storedWeight;
+            we.SetPickupCooldown(0.4f);
+        }
+
+        Rigidbody rb = droppedObj.GetComponent<Rigidbody>();
+        if (rb != null)
+        {
+            rb.isKinematic = false;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.ResetCenterOfMass();
+            rb.ResetInertiaTensor();
+            rb.linearDamping = 0.05f;
+            rb.angularDamping = 0.05f;
+            rb.linearVelocity = throwVel;
+            rb.angularVelocity = throwTorque;
+        }
+    }
+
+    public ItemData FindItemDataByName(string itemName)
+    {
+        if (string.IsNullOrEmpty(itemName)) return null;
+        if (allPossibleItems != null)
+        {
+            var found = allPossibleItems.Find(i => i != null && i.itemData != null && 
+                (string.Equals(i.itemData.itemName, itemName, System.StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(i.name, itemName, System.StringComparison.OrdinalIgnoreCase)));
+            if (found != null) return found.itemData;
+        }
+        return null;
     }
 
     public int GetTotalWeight()
@@ -688,6 +786,7 @@ public class PlayerInventory : MonoBehaviour
 
     public void UpdateWeaponText()
     {
+        if (!IsLocalPlayer()) return;
         if (GameManager.Instance == null || GameManager.Instance.heistUI == null) return;
 
         EquipableItem activeItem = (slots != null && activeSlotIndex >= 0 && activeSlotIndex < slots.Length) ? slots[activeSlotIndex] : null;

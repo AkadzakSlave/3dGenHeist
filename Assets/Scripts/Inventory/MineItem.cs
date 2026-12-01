@@ -29,7 +29,7 @@ public class MineItem : EquipableItem
 
     private void Start()
     {
-        if (handMesh != null) handMesh.SetActive(false);
+        if (!isEquipped && handMesh != null) handMesh.SetActive(false);
     }
 
     private void Update()
@@ -244,8 +244,18 @@ public class MineItem : EquipableItem
     {
         if (isEquipped && isValidPlacement && placedMinePrefab != null)
         {
-            GameObject spawnedMine = Instantiate(placedMinePrefab, placePosition, placeRotation);
-            IgnorePlayerCollisions(spawnedMine);
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+            {
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceMine(placePosition, placeRotation);
+                }
+            }
+            else
+            {
+                GameObject spawnedMine = Instantiate(placedMinePrefab, placePosition, placeRotation);
+                IgnorePlayerCollisions(spawnedMine);
+            }
 
             if (previewInstance != null)
             {

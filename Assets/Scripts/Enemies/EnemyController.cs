@@ -381,6 +381,12 @@ public class EnemyController : MonoBehaviour
 
     private void Start()
     {
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            if (agent != null) agent.enabled = false;
+            return;
+        }
+
         patrolOrigin = transform.position;
         patrolWaitTimer = Random.Range(0.5f, 2.0f);
 
@@ -656,6 +662,12 @@ public class EnemyController : MonoBehaviour
 
     private void Update()
     {
+        // В сетевом режиме ИИ охранника симулируется только на хосте/сервере
+        if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return;
+        }
+
         if (soundAlertTimer > 0f) soundAlertTimer -= Time.deltaTime;
 
         if (alertTimer > 0f)
@@ -1011,7 +1023,8 @@ public class EnemyController : MonoBehaviour
         {
             UpdateOverheadDebugText("RETREATING TO CORNER!", Color.magenta);
 
-            if (Vector3.Distance(transform.position, dynamicCoverPoint.Value) <= 0.6f || agent.remainingDistance <= 0.4f)
+            bool reachedByAgent = agent != null && agent.enabled && agent.isOnNavMesh && !agent.pathPending && agent.remainingDistance <= 0.4f;
+            if (Vector3.Distance(transform.position, dynamicCoverPoint.Value) <= 0.6f || reachedByAgent)
             {
                 isRetreatingToCorner = false;
                 isPeeking = false;

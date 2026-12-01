@@ -26,7 +26,7 @@ public class MolotovItem : EquipableItem
 
     private void Start()
     {
-        if (handMesh != null) handMesh.SetActive(false);
+        if (!isEquipped && handMesh != null) handMesh.SetActive(false);
         EnsureMaterials();
         SetupLineRenderers();
     }
@@ -268,34 +268,45 @@ public class MolotovItem : EquipableItem
             if (cam == null) return;
 
             GetThrowPhysics(cam, out Vector3 spawnPos, out Vector3 throwVel);
-            GameObject projectileObj = Instantiate(molotovProjectilePrefab, spawnPos, cam.rotation);
 
-            // Ignore collision with player colliders so the bottle doesn't hit the thrower on frame 0
-            Collider[] bottleCols = projectileObj.GetComponentsInChildren<Collider>();
-            GameObject playerObj = PlayerInventory.Instance != null ? PlayerInventory.Instance.gameObject : (cam.parent != null ? cam.parent.gameObject : null);
-            if (playerObj != null)
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
             {
-                Collider[] playerCols = playerObj.GetComponentsInChildren<Collider>();
-                foreach (var bCol in bottleCols)
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
                 {
-                    foreach (var pCol in playerCols)
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdThrowMolotov(spawnPos, cam.rotation, throwVel, cam.right * 2.2f);
+                }
+            }
+            else
+            {
+                GameObject projectileObj = Instantiate(molotovProjectilePrefab, spawnPos, cam.rotation);
+
+                // Ignore collision with player colliders so the bottle doesn't hit the thrower on frame 0
+                Collider[] bottleCols = projectileObj.GetComponentsInChildren<Collider>();
+                GameObject playerObj = PlayerInventory.Instance != null ? PlayerInventory.Instance.gameObject : (cam.parent != null ? cam.parent.gameObject : null);
+                if (playerObj != null)
+                {
+                    Collider[] playerCols = playerObj.GetComponentsInChildren<Collider>();
+                    foreach (var bCol in bottleCols)
                     {
-                        if (bCol != null && pCol != null)
+                        foreach (var pCol in playerCols)
                         {
-                            Physics.IgnoreCollision(bCol, pCol, true);
+                            if (bCol != null && pCol != null)
+                            {
+                                Physics.IgnoreCollision(bCol, pCol, true);
+                            }
                         }
                     }
                 }
-            }
 
-            Rigidbody rb = projectileObj.GetComponent<Rigidbody>();
-            if (rb != null)
-            {
-                rb.AddForce(throwVel, ForceMode.VelocityChange);
-                // Calm, natural bottle tumble forward in flight (no crazy high-speed spinning)
-                rb.angularDamping = 1.0f;
-                rb.maxAngularVelocity = 5.0f;
-                rb.angularVelocity = cam.right * 2.2f;
+                Rigidbody rb = projectileObj.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.AddForce(throwVel, ForceMode.VelocityChange);
+                    // Calm, natural bottle tumble forward in flight (no crazy high-speed spinning)
+                    rb.angularDamping = 1.0f;
+                    rb.maxAngularVelocity = 5.0f;
+                    rb.angularVelocity = cam.right * 2.2f;
+                }
             }
 
             if (trajectoryLineRenderer != null) trajectoryLineRenderer.enabled = false;

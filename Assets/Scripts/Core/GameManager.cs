@@ -127,6 +127,20 @@ public class GameManager : MonoBehaviour
         onGlobalBalanceChanged?.Invoke();
         onMoneyChanged?.Invoke();
 
+        // В оффлайн-запуске Mirror автоматически скрывает сценовые объекты с NetworkIdentity.
+        // Включаем их обратно, чтобы предметы в лобби были видны сразу при запуске сцены!
+        if (!Mirror.NetworkServer.active && !Mirror.NetworkClient.active)
+        {
+            WorldEquipment[] sceneEquipment = FindObjectsByType<WorldEquipment>(FindObjectsInactive.Include);
+            foreach (var eq in sceneEquipment)
+            {
+                if (eq != null && !eq.gameObject.activeSelf && eq.GetComponent<Mirror.NetworkIdentity>() != null)
+                {
+                    eq.gameObject.SetActive(true);
+                }
+            }
+        }
+
         if (isInLobby && lobbySpawnPoint != null)
         {
             StartCoroutine(TeleportPlayer(lobbySpawnPoint.position, lobbySpawnPoint.rotation));
@@ -141,6 +155,8 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    private float m_LastTimerSyncTime = 0f;
+
     private void Update()
     {
         if (isHeistActive && !isInLobby)
@@ -148,6 +164,15 @@ public class GameManager : MonoBehaviour
             if (heistTimer > 0)
             {
                 heistTimer -= Time.deltaTime;
+
+                if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    if (Time.time - m_LastTimerSyncTime >= 1.0f)
+                    {
+                        m_LastTimerSyncTime = Time.time;
+                        WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncTimer(heistTimer);
+                    }
+                }
             }
             else
             {
@@ -186,11 +211,18 @@ public class GameManager : MonoBehaviour
         
         Debug.Log($"<color=cyan>[GameManager] Операция начата! Штат: {preset.levelName}. Платный вход: ${preset.entryFee}. Квота: {operationTargetQuota}</color>");
         
+        int seed = Random.Range(100000, 9999999);
+        Random.InitState(seed);
         isInLobby = false;
         SetupDossiers();
 
         onGlobalBalanceChanged?.Invoke();
         onMoneyChanged?.Invoke();
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcSyncOperationStarted(preset.levelName, currentDay, operationTargetQuota, seed);
+        }
 
         if (motelSpawnPoint != null)
         {
@@ -220,6 +252,17 @@ public class GameManager : MonoBehaviour
         selectedDossier = dossier;
         Debug.Log($"<color=cyan>[Truck] Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})</color>");
         onMoneyChanged?.Invoke();
+
+        if (HeistUI.Instance != null)
+        {
+            HeistUI.Instance.ShowNotification($"Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})", new Color(1f, 0.85f, 0.2f, 1f));
+        }
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null && bankDossiers != null)
+        {
+            int idx = System.Array.IndexOf(bankDossiers, dossier);
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncDossier(idx);
+        }
     }
 
     public void ProceedToHeist()
@@ -233,7 +276,27 @@ public class GameManager : MonoBehaviour
         // Применяем параметры из досье
         heistTimer = Mathf.Max(300, selectedDossier.timeLimit);
         
-        // Запускаем генерацию и телепортацию
+        // В сетевом режиме хост рассылает синхронизацию всем клиентам
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            int dossierIndex = 0;
+            if (bankDossiers != null)
+            {
+                for (int i = 0; i < bankDossiers.Length; i++)
+                {
+                    if (bankDossiers[i] == selectedDossier)
+                    {
+                        dossierIndex = i;
+                        break;
+                    }
+                }
+            }
+            int seed = Random.Range(100000, 9999999);
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcStartHeistOperation(seed, dossierIndex, heistTimer);
+            return;
+        }
+
+        // Запускаем генерацию и телепортацию (одиночный режим)
         if (activeOperationPreset != null)
         {
             StartCoroutine(HeistLoadingRoutine(activeOperationPreset));
@@ -254,7 +317,7 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    private IEnumerator HeistLoadingRoutine(LevelPreset preset)
+    public IEnumerator HeistLoadingRoutine(LevelPreset preset)
     {
         if (heistUI != null) heistUI.ShowLoadingScreen();
 
@@ -445,6 +508,10 @@ public class GameManager : MonoBehaviour
         if (levelGenerator != null)
         {
             levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
         }
 
         isInLobby = true;
@@ -476,6 +543,14 @@ public class GameManager : MonoBehaviour
         accumulatedOperationMoney += depositedMoney;
         depositedMoney = 0;
         onMoneyChanged?.Invoke();
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerRegenerateNewSeed();
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(true);
+        }
+
         Debug.Log($"<color=orange>[Economy] День {currentDay} завершен. Накоплено: ${accumulatedOperationMoney} / ${operationTargetQuota}</color>");
 
         if (EnemyManager.Instance != null) EnemyManager.Instance.ResetForNewHeist();
@@ -484,7 +559,14 @@ public class GameManager : MonoBehaviour
         // Спасение снаряжения, оставленного в зоне улицы / фургона
         RecoverStreetEquipmentToStorage();
 
-        if (levelGenerator != null) levelGenerator.ClearLevel();
+        if (levelGenerator != null)
+        {
+            levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
+        }
 
         BagTool bag = GetHeldBag();
         if (bag != null)
@@ -507,6 +589,11 @@ public class GameManager : MonoBehaviour
                 yield return StartCoroutine(TeleportPlayer(motelSpawnPoint.position, motelSpawnPoint.rotation));
             }
             isInLobby = false;
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(false);
+            }
             if (heistUI != null) heistUI.HideLoadingScreen();
         }
         else
@@ -545,7 +632,14 @@ public class GameManager : MonoBehaviour
         // Спасение снаряжения, оставленного в зоне улицы / фургона
         RecoverStreetEquipmentToStorage();
 
-        if (levelGenerator != null) levelGenerator.ClearLevel();
+        if (levelGenerator != null)
+        {
+            levelGenerator.ClearLevel();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcClearLevel();
+            }
+        }
         if (PlayerInventory.Instance != null)
         {
             // Если игрок умер на улице (возле фургона), его инвентарь спасается в Хранилище вылазки (машину)
@@ -603,11 +697,14 @@ public class GameManager : MonoBehaviour
                 ReviveAllPlayers();
                 isInLobby = false;
             }
-            else isInLobby = true;
-        if (lobbySpawnPoint != null)
+            else if (lobbySpawnPoint != null)
             {
                 yield return StartCoroutine(TeleportPlayer(lobbySpawnPoint.position, lobbySpawnPoint.rotation));
                 ReviveAllPlayers();
+                isInLobby = true;
+            }
+            else
+            {
                 isInLobby = true;
             }
         }
@@ -756,6 +853,12 @@ public class GameManager : MonoBehaviour
             if (donResultUI != null)
             {
                 int nextTargetQuota = 3000 + (completedQuotas * 1500);
+
+                if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowDonResults(totalEarned, operationTargetQuota, cleanMoney, sessionShare, nextTargetQuota, completedQuotas, true);
+                }
+
                 try { donResultUI.ShowResults(totalEarned, operationTargetQuota, cleanMoney, sessionShare, nextTargetQuota, completedQuotas, true); } catch (System.Exception ex) { Debug.LogError(ex); }
                 while (donResultUI.isOpen)
                 {
@@ -767,6 +870,10 @@ public class GameManager : MonoBehaviour
             }
 
             if (heistUI != null) heistUI.ShowLoadingScreen();
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(true);
+            }
         }
         else
         {
@@ -781,6 +888,11 @@ public class GameManager : MonoBehaviour
 
             if (donResultUI != null)
             {
+                if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowDonResults(totalEarned, operationTargetQuota, 0, 0, 3000, 1, false);
+                }
+
                 try { donResultUI.ShowResults(totalEarned, operationTargetQuota, 0, 0, 3000, 1, false); } catch (System.Exception ex) { Debug.LogError(ex); }
                 while (donResultUI.isOpen)
                 {
@@ -794,6 +906,12 @@ public class GameManager : MonoBehaviour
         if (lobbySpawnPoint != null)
         {
             yield return StartCoroutine(TeleportPlayer(lobbySpawnPoint.position, lobbySpawnPoint.rotation));
+        }
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(false);
         }
 
         if (heistUI != null) heistUI.HideLoadingScreen();
@@ -810,6 +928,12 @@ public class GameManager : MonoBehaviour
         {
             isHeistActive = true;
             Debug.Log("<color=red>[Alarm] Тишина закончилась! Таймер запущен.</color>");
+
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.ServerNotifyHeistStarted();
+            }
+
             if (EnemyManager.Instance != null) EnemyManager.Instance.BeginHeist();
             onHeistStarted?.Invoke();
         }
@@ -879,10 +1003,43 @@ public class GameManager : MonoBehaviour
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
-    private IEnumerator TeleportPlayer(Vector3 pos, Quaternion rot)
+    public IEnumerator TeleportPlayer(Vector3 pos, Quaternion rot)
     {
         if (Instance != null && Instance != this) yield break;
 
+        // Если в сетевой сессии есть список игроков — телепортируем всю команду с небольшим смещением
+        if (activePlayers != null && activePlayers.Count > 0)
+        {
+            activePlayers.RemoveAll(p => p == null);
+            for (int i = 0; i < activePlayers.Count; i++)
+            {
+                var player = activePlayers[i];
+                if (player == null) continue;
+
+                var cc = player.GetComponent<CharacterController>();
+                if (cc != null) cc.enabled = false;
+
+                Vector3 offset = new Vector3((i % 2 == 0 ? 1f : -1f) * (i * 0.75f), 0, (i > 1 ? -0.8f : 0f));
+                player.transform.position = pos + offset;
+                player.transform.rotation = rot;
+
+                var pm = player.GetComponent<PlayerMovement>();
+                if (pm != null) pm.ResetVelocity();
+
+                if (cc != null) cc.enabled = true;
+            }
+
+            // В сетевом режиме хост рассылает команду телепортации локальных контроллеров клиентам
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcTeleportTeam(pos, rot);
+            }
+
+            yield return new WaitForEndOfFrame();
+            yield break;
+        }
+
+        // Одиночный режим: fallback
         if (playerTransform == null && playerController != null)
         {
             playerTransform = playerController.transform;
@@ -915,7 +1072,6 @@ public class GameManager : MonoBehaviour
 
         yield return new WaitForEndOfFrame();
 
-        // Check if playerController is still valid after the frame (in case a duplicate GameObject was destroyed)
         if (playerController != null)
         {
             playerController.enabled = true;
@@ -931,10 +1087,10 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        PlayerMovement pm = FindAnyObjectByType<PlayerMovement>();
-        if (pm != null)
+        PlayerMovement pmSingle = FindAnyObjectByType<PlayerMovement>();
+        if (pmSingle != null)
         {
-            pm.ResetVelocity();
+            pmSingle.ResetVelocity();
         }
     }
 }

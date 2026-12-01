@@ -1,0 +1,88 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &3091184322623191276
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7865640194193050564}
+  - component: {fileID: 3687068437489034980}
+  - component: {fileID: 5828088811270525270}
+  m_Layer: 0
+  m_Name: NetworkWorldState
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7865640194193050564
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3091184322623191276}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3687068437489034980
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3091184322623191276}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b91ecbcc199f4492b9a91e820070131, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
+  sceneId: 0
+  _assetId: 2292155537
+  serverOnly: 0
+  visibility: 0
+  hasSpawned: 0
+--- !u!114 &5828088811270525270
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3091184322623191276}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b63d40e54d5241548b4efe2eba89445f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WildBunch.Networking.World.NetworkWorldState
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+  registeredSpawnPrefabs:
+  - {fileID: 6851520784523018912, guid: 3390625443742c54c999c54a72e12fb8, type: 3}
+  - {fileID: 8791087912665570592, guid: c6959cf4df2f6f84b87fd4619af8e56a, type: 3}
+  - {fileID: 2403391026847222849, guid: fd83046e87d398446b97bf3eb8f44cdb, type: 3}
+  - {fileID: 7210630709750325716, guid: cbab67b402206af4a832a0f8decdb9ac, type: 3}
+  - {fileID: 2272813256690516083, guid: 9b32a407a1961354f8db6199cc1b37fe, type: 3}
+  - {fileID: 7347926640277245534, guid: 7cbb0dac31dc2b74ea63c4b71ca0e073, type: 3}
+  - {fileID: 85886728587806015, guid: 5c828e77300d2b24fb12fc0a8970ec74, type: 3}
+  - {fileID: 8103231340759717907, guid: cb736ca614b73164f8820f3d4969bd8c, type: 3}
+  - {fileID: 1305968605704897820, guid: 59fb75cf99d287f47a92a0e5b1392a92, type: 3}
+  - {fileID: 5190683878171089560, guid: 0b80484697313ed44a77d6bdbfb33948, type: 3}
+  - {fileID: 5288192269135368583, guid: 444b0851ab5f82c4e9be3c05d0bccff3, type: 3}
+  - {fileID: 5617424697074071254, guid: 0efef60b229f00c48b1527be1f5a8ec0, type: 3}
+  - {fileID: 3356358273915253791, guid: 661e90c3a79466e4f9b99cf41518dbef, type: 3}
+  - {fileID: 7210630709750325716, guid: 76769fc2a5348364e9f8d26fe59fa925, type: 3}
+  - {fileID: 594227993808283320, guid: 13199e5027883924fb5fa72813c7a3f8, type: 3}
+  - {fileID: 6463046615631991928, guid: 1e59c7aa4560ce142967252cdff9c977, type: 3}
+  - {fileID: 5607580012618176576, guid: e256e14bb56ecc54ea5b649886cfd8d2, type: 3}
+  - {fileID: 8344422727505114613, guid: c05f814d9ef2d214b975e9562fca3c5e, type: 3}
+  - {fileID: 3611918560336796357, guid: f2ed67ec54ca89644874de00f5eeb23e, type: 3}

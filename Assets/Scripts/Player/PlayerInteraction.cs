@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 public enum ItemHoldingMode
@@ -69,21 +69,98 @@ public class PlayerInteraction : MonoBehaviour
     private readonly System.Collections.Generic.Dictionary<Transform, Quaternion> baseItemRotations = new System.Collections.Generic.Dictionary<Transform, Quaternion>();
     private Transform lastActiveItemTransform = null;
 
-    private void Awake()
+    public bool IsLocalPlayer()
+    {
+        if (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+        {
+            return true;
+        }
+        var netIdentity = GetComponent<Mirror.NetworkIdentity>();
+        if (netIdentity != null)
+        {
+            return netIdentity.isLocalPlayer;
+        }
+        return true;
+    }
+
+    private bool isInputBound = false;
+
+    public void BindInput()
+    {
+        if (isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.InteractEvent += TryInteract;
+            isInputBound = true;
+        }
+    }
+
+    public void UnbindInput()
+    {
+        if (!isInputBound) return;
+        if (inputReader != null)
+        {
+            inputReader.InteractEvent -= TryInteract;
+            isInputBound = false;
+        }
+    }
+
+    public void InitializeLocalPlayer()
     {
         Instance = this;
+        if (playerCamera == null)
+        {
+            Camera ownCam = GetComponentInChildren<Camera>(true);
+            playerCamera = ownCam != null ? ownCam.transform : (Camera.main != null ? Camera.main.transform : null);
+        }
+
+        if (playerMovement == null)
+        {
+            playerMovement = GetComponentInParent<PlayerMovement>();
+        }
+
+        ApplyHoldingMode();
+
+        UnbindInput();
+        BindInput();
+
+        PlayerBodyVisibility bodyVis = GetComponent<PlayerBodyVisibility>();
+        if (bodyVis != null)
+        {
+            bodyVis.itemsInHandRoot = itemHolderRoot;
+            bodyVis.CacheAndApply();
+            bodyVis.SetLocalPlayer(true);
+        }
+
+        Debug.Log("[PlayerInteraction] Local player interaction successfully initialized and bound.");
+    }
+
+    private void Awake()
+    {
+        if (IsLocalPlayer())
+        {
+            Instance = this;
+        }
     }
 
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        UnbindInput();
     }
 
     private void Start()
     {
-        if (playerCamera == null && Camera.main != null)
+        // Удалённые игроки в мультиплеере НИКОГДА не должны трогать Camera.main или перепривязывать оружие!
+        if (!IsLocalPlayer())
         {
-            playerCamera = Camera.main.transform;
+            return;
+        }
+
+        if (playerCamera == null)
+        {
+            Camera ownCam = GetComponentInChildren<Camera>(true);
+            playerCamera = ownCam != null ? ownCam.transform : (Camera.main != null ? Camera.main.transform : null);
         }
 
         if (playerMovement == null)
@@ -114,18 +191,15 @@ public class PlayerInteraction : MonoBehaviour
 
     private void OnEnable()
     {
-        if (inputReader != null)
+        if (IsLocalPlayer())
         {
-            inputReader.InteractEvent += TryInteract;
+            BindInput();
         }
     }
 
     private void OnDisable()
     {
-        if (inputReader != null)
-        {
-            inputReader.InteractEvent -= TryInteract;
-        }
+        UnbindInput();
 
         if (highlighter != null)
         {
@@ -196,6 +270,10 @@ public class PlayerInteraction : MonoBehaviour
         {
             extractionZone.ProcessHoldInteraction(Time.deltaTime, isEKeyPressed);
         }
+        else if (cachedInteractable is PlayerHealth deadTeammate)
+        {
+            deadTeammate.ProcessHoldRevive(Time.deltaTime, isEKeyPressed, transform.position);
+        }
     }
 
     private void LateUpdate()
@@ -219,6 +297,9 @@ public class PlayerInteraction : MonoBehaviour
 
     public void ApplyHoldingMode()
     {
+        // Защита: удалённый игрок не имеет права перепривязывать предметы локального игрока!
+        if (!IsLocalPlayer()) return;
+
         Transform targetParent = null;
 
         if (holdingMode == ItemHoldingMode.CameraBound)
@@ -235,11 +316,11 @@ public class PlayerInteraction : MonoBehaviour
             itemHolderRoot.SetParent(targetParent, true);
         }
 
-        // Переключаем родительский объект для всех экипируемых предметов инвентаря
-        // Сохраняем мировые координаты (true), чтобы каждый предмет остался на своей авторской позиции
-        if (PlayerInventory.Instance != null && PlayerInventory.Instance.allPossibleItems != null)
+        // Переключаем родительский объект ТОЛЬКО для собственного инвентаря этого игрока
+        PlayerInventory ownInventory = GetComponent<PlayerInventory>();
+        if (ownInventory != null && ownInventory.allPossibleItems != null)
         {
-            foreach (var item in PlayerInventory.Instance.allPossibleItems)
+            foreach (var item in ownInventory.allPossibleItems)
             {
                 if (item == null) continue;
                 if (targetParent != null && item.transform.parent != targetParent)
@@ -421,7 +502,7 @@ public class PlayerInteraction : MonoBehaviour
         Vector3 origin = playerCamera.position;
         Vector3 forward = playerCamera.forward;
 
-        // 1. Прямой точный луч имеет наивысший приоритет (включая интерактивные триггеры вроде багажника)
+        // 1. Прямой точный луч имеет наивысший приоритет
         RaycastHit[] hits = Physics.RaycastAll(origin, forward, interactDistance, interactLayer, QueryTriggerInteraction.Collide);
         if (hits != null && hits.Length > 0)
         {
@@ -429,18 +510,7 @@ public class PlayerInteraction : MonoBehaviour
             foreach (var hit in hits)
             {
                 if (hit.collider == null || hit.collider.transform.IsChildOf(transform)) continue;
-                IInteractable direct = hit.collider.GetComponentInParent<IInteractable>();
-                if (direct == null) direct = hit.collider.GetComponentInChildren<IInteractable>();
-                if (direct == null)
-                {
-                    Transform cur = hit.collider.transform;
-                    for (int lvl = 0; lvl < 4 && cur != null; lvl++)
-                    {
-                        direct = cur.GetComponentInChildren<VaultDoor>();
-                        if (direct != null) break;
-                        cur = cur.parent;
-                    }
-                }
+                IInteractable direct = GetInteractableFromCollider(hit.collider);
                 if (direct != null && IsInteractableAvailable(direct))
                 {
                     bestCollider = hit.collider;
@@ -453,9 +523,30 @@ public class PlayerInteraction : MonoBehaviour
             }
         }
 
-        // 2. Умный конусный поиск с взвешиванием по центру экрана (Dot Product Scoring)
-        // Решает проблему выбора нужного предмета в плотных кучках/кластерах
-        Collider[] overlapCols = Physics.OverlapSphere(origin, interactDistance, interactLayer, QueryTriggerInteraction.Collide);
+        // 2. Узкий SphereCast вокруг луча прицела (радиус 10 см) для тонких предметов (стволы, рукоятки)
+        RaycastHit[] sphereHits = Physics.SphereCastAll(origin, 0.10f, forward, interactDistance, interactLayer, QueryTriggerInteraction.Collide);
+        if (sphereHits != null && sphereHits.Length > 0)
+        {
+            System.Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in sphereHits)
+            {
+                if (hit.collider == null || hit.collider.transform.IsChildOf(transform)) continue;
+                IInteractable direct = GetInteractableFromCollider(hit.collider);
+                if (direct != null && IsInteractableAvailable(direct))
+                {
+                    bestCollider = hit.collider;
+                    return direct;
+                }
+                if (!hit.collider.isTrigger)
+                {
+                    break;
+                }
+            }
+        }
+
+        // 3. Узкий конусный поиск только если луч не попал никуда (макс угол ~18 градусов)
+        float maxSearchDist = Mathf.Min(interactDistance, 3.2f);
+        Collider[] overlapCols = Physics.OverlapSphere(origin, maxSearchDist, interactLayer, QueryTriggerInteraction.Collide);
         if (overlapCols == null || overlapCols.Length == 0) return null;
 
         var evaluated = new System.Collections.Generic.HashSet<IInteractable>();
@@ -468,18 +559,7 @@ public class PlayerInteraction : MonoBehaviour
             if (col == null) continue;
             if (col.transform.IsChildOf(transform)) continue;
 
-            IInteractable candidate = col.GetComponentInParent<IInteractable>();
-            if (candidate == null) candidate = col.GetComponentInChildren<IInteractable>();
-            if (candidate == null)
-            {
-                Transform cur = col.transform;
-                for (int lvl = 0; lvl < 4 && cur != null; lvl++)
-                {
-                    candidate = cur.GetComponentInChildren<VaultDoor>();
-                    if (candidate != null) break;
-                    cur = cur.parent;
-                }
-            }
+            IInteractable candidate = GetInteractableFromCollider(col);
             if (candidate == null || !IsInteractableAvailable(candidate)) continue;
             if (evaluated.Contains(candidate)) continue;
             evaluated.Add(candidate);
@@ -487,16 +567,16 @@ public class PlayerInteraction : MonoBehaviour
             Vector3 targetPoint = col.bounds.center;
             Vector3 toTarget = targetPoint - origin;
             float dist = toTarget.magnitude;
-            if (dist > interactDistance || dist < 0.001f) continue;
+            if (dist > maxSearchDist || dist < 0.001f) continue;
 
             Vector3 dir = toTarget / dist;
             float dot = Vector3.Dot(forward, dir);
 
-            // Конус видимости: предмет должен быть перед игроком (~35 градусов от центра)
-            if (dot < 0.82f) continue;
+            // Строгий конус: предмет должен быть почти точно по центру (~18 градусов)
+            if (dot < 0.95f) continue;
 
-            // Проверка прямой видимости (чтобы не подбирать сквозь стены или столы)
-            if (!col.isTrigger && Physics.Raycast(origin, dir, out RaycastHit losHit, dist, obstacleMask, QueryTriggerInteraction.Ignore))
+            // Проверка прямой видимости (включая триггеры сейфов — чтобы сейф никогда не подсвечивался сквозь стену!)
+            if (Physics.Raycast(origin, dir, out RaycastHit losHit, dist, obstacleMask, QueryTriggerInteraction.Ignore))
             {
                 if (losHit.collider != col && !losHit.collider.transform.IsChildOf(((Component)candidate).transform))
                 {
@@ -504,9 +584,8 @@ public class PlayerInteraction : MonoBehaviour
                 }
             }
 
-            // Формула: высокая степень dot^6 даёт подавляющее преимущество тому,
-            // на что перекрестие направлено прямо в центр, даже если рядом лежит предмет ближе к ногам
-            float angleScore = Mathf.Pow(Mathf.Clamp01(dot), 6f);
+            // Экстремальный приоритет центру прицела (dot^18) исключает выбор соседних предметов
+            float angleScore = Mathf.Pow(Mathf.Clamp01(dot), 18f);
             float distScore = 1f / Mathf.Max(0.5f, dist);
             float score = angleScore * distScore;
 
@@ -520,6 +599,24 @@ public class PlayerInteraction : MonoBehaviour
 
         bestCollider = bestCol;
         return bestCandidate;
+    }
+
+    private IInteractable GetInteractableFromCollider(Collider col)
+    {
+        if (col == null) return null;
+        IInteractable interactable = col.GetComponentInParent<IInteractable>();
+        if (interactable == null) interactable = col.GetComponentInChildren<IInteractable>();
+        if (interactable == null)
+        {
+            Transform cur = col.transform;
+            for (int lvl = 0; lvl < 4 && cur != null; lvl++)
+            {
+                interactable = cur.GetComponentInChildren<VaultDoor>();
+                if (interactable != null) break;
+                cur = cur.parent;
+            }
+        }
+        return interactable;
     }
 
     private bool IsInteractableAvailable(IInteractable interactable)

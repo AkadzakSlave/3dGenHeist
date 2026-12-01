@@ -26,7 +26,7 @@ public class BarricadeItem : EquipableItem
 
     private void Start()
     {
-        if (handMesh != null) handMesh.SetActive(false);
+        if (!isEquipped && handMesh != null) handMesh.SetActive(false);
     }
 
     private void Update()
@@ -141,13 +141,22 @@ public class BarricadeItem : EquipableItem
     {
         if (isEquipped && isValidTarget && placedBarricadePrefab != null)
         {
-            GameObject spawnedBarricade = Instantiate(placedBarricadePrefab, placePosition, placeRotation);
-            if (targetDoorTransform != null)
+            if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
             {
-                spawnedBarricade.transform.SetParent(targetDoorTransform, true);
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceBarricade(placePosition, placeRotation);
+                }
             }
-
-            IgnorePlayerCollisions(spawnedBarricade);
+            else
+            {
+                GameObject spawnedBarricade = Instantiate(placedBarricadePrefab, placePosition, placeRotation);
+                if (targetDoorTransform != null)
+                {
+                    spawnedBarricade.transform.SetParent(targetDoorTransform, true);
+                }
+                IgnorePlayerCollisions(spawnedBarricade);
+            }
 
             if (previewInstance != null)
             {
