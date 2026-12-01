@@ -17,16 +17,16 @@ public class AtmosphericDust : MonoBehaviour
     [Header("Dust Density & Appearance")]
     public Material dustMaterial;
     [Range(20, 600)]
-    public int maxParticles = 300;
-    [Range(10f, 150f)]
-    public float emissionRate = 65f;
-    [Range(0.02f, 0.25f)]
-    public float particleSize = 0.085f;
-    [Range(0.1f, 1f)]
-    public float maxAlpha = 0.85f;
+    public int maxParticles = 140;
+    [Range(5f, 150f)]
+    public float emissionRate = 24f;
+    [Range(0.005f, 0.12f)]
+    public float particleSize = 0.018f;
+    [Range(0.05f, 1f)]
+    public float maxAlpha = 0.28f;
 
     [Header("Box Zone Dimensions")]
-    public Vector3 boxSize = new Vector3(8f, 5f, 8f);
+    public Vector3 boxSize = new Vector3(11f, 6f, 11f);
 
     private ParticleSystem ps;
 
@@ -67,13 +67,13 @@ public class AtmosphericDust : MonoBehaviour
         var main = ps.main;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = maxParticles;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(6f, 12f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.12f);
-        main.startSize = new ParticleSystem.MinMaxCurve(particleSize * 0.7f, particleSize * 1.4f);
-        main.startColor = new Color(1f, 0.98f, 0.92f, maxAlpha);
-        main.gravityModifier = 0.003f; // Медленное оседание
+        main.startLifetime = new ParticleSystem.MinMaxCurve(7f, 14f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.01f, 0.045f);
+        main.startSize = new ParticleSystem.MinMaxCurve(particleSize * 0.55f, particleSize * 1.25f);
+        main.startColor = new Color(1f, 0.97f, 0.90f, maxAlpha);
+        main.gravityModifier = 0.0015f; // Лёгкое естественное парение в воздухе (как в R.E.P.O.)
         main.playOnAwake = true;
-        main.prewarm = true; // Пылинки видны СРАЗУ со старта, без ожидания
+        main.prewarm = true;
         main.loop = true;
 
         // 2. Зона спавна (Shape: Box прямо перед камерой игрока)

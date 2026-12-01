@@ -30,6 +30,9 @@ namespace WildBunch.Networking.World
         [SyncVar(hook = nameof(OnDepositedMoneyChanged))]
         private int m_DepositedMoney = 0;
 
+        [SyncVar(hook = nameof(OnSessionMoneyChanged))]
+        private int m_SessionMoney = 0;
+
         [SyncVar(hook = nameof(OnHeistTimerChanged))]
         private float m_NetworkHeistTimer = 300f;
 
@@ -48,6 +51,7 @@ namespace WildBunch.Networking.World
         public int OperationTargetQuota => m_OperationTargetQuota;
         public int AccumulatedMoney => m_AccumulatedMoney;
         public int DepositedMoney => m_DepositedMoney;
+        public int SessionMoney => m_SessionMoney;
         public float NetworkHeistTimer => m_NetworkHeistTimer;
         public int SelectedDossierIndex => m_SelectedDossierIndex;
 
@@ -92,6 +96,15 @@ namespace WildBunch.Networking.World
             {
                 m_SyncedTeamStorage = TeamStorageManager.Instance.SerializeStorage();
             }
+
+            if (GameManager.Instance != null)
+            {
+                m_CurrentDay = GameManager.Instance.currentDay;
+                m_OperationTargetQuota = GameManager.Instance.operationTargetQuota;
+                m_AccumulatedMoney = GameManager.Instance.accumulatedOperationMoney;
+                m_DepositedMoney = GameManager.Instance.depositedMoney;
+                m_SessionMoney = GameManager.Instance.sessionMoney;
+            }
         }
 
         public override void OnStartClient()
@@ -107,6 +120,16 @@ namespace WildBunch.Networking.World
             if (!string.IsNullOrEmpty(m_SyncedTeamStorage) && TeamStorageManager.Instance != null && !isServer)
             {
                 TeamStorageManager.Instance.DeserializeStorage(m_SyncedTeamStorage);
+            }
+
+            if (!isServer && GameManager.Instance != null)
+            {
+                GameManager.Instance.currentDay = m_CurrentDay;
+                GameManager.Instance.operationTargetQuota = m_OperationTargetQuota;
+                GameManager.Instance.accumulatedOperationMoney = m_AccumulatedMoney;
+                GameManager.Instance.depositedMoney = m_DepositedMoney;
+                GameManager.Instance.sessionMoney = m_SessionMoney;
+                GameManager.Instance.onMoneyChanged?.Invoke();
             }
         }
 
@@ -267,13 +290,194 @@ namespace WildBunch.Networking.World
             }
         }
 
+        private void OnSessionMoneyChanged(int oldVal, int newVal)
+        {
+            m_SessionMoney = newVal;
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.sessionMoney = newVal;
+                GameManager.Instance.onMoneyChanged?.Invoke();
+            }
+            if (StoreUI.Instance != null && StoreUI.Instance.IsStoreOpen)
+            {
+                StoreUI.Instance.RefreshUI();
+            }
+        }
+
         [Server]
-        public void ServerSyncEconomy(int day, int quota, int accumulated, int deposited)
+        public void ServerSyncEconomy(int day, int quota, int accumulated, int deposited, int session = -1)
         {
             m_CurrentDay = day;
             m_OperationTargetQuota = quota;
             m_AccumulatedMoney = accumulated;
             m_DepositedMoney = deposited;
+            if (session >= 0)
+            {
+                m_SessionMoney = session;
+            }
+        }
+
+        [Server]
+        public void ServerSyncSessionMoney(int session)
+        {
+            m_SessionMoney = session;
+        }
+
+        [Server]
+        public void ServerDepositMoney(int amount, bool thrownBag)
+        {
+            if (amount <= 0 || GameManager.Instance == null) return;
+            GameManager.Instance.depositedMoney += amount;
+            m_DepositedMoney = GameManager.Instance.depositedMoney;
+            GameManager.Instance.onMoneyChanged?.Invoke();
+            RpcNotifyBagDeposited(amount, thrownBag);
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdDepositBagMoney(int amount, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active || amount <= 0 || amount > 1000000) return;
+            ServerDepositMoney(amount, false);
+        }
+
+        [ClientRpc]
+        public void RpcNotifyBagDeposited(int amount, bool thrownBag)
+        {
+            if (GameManager.Instance != null && GameManager.Instance.audioSource != null && GameManager.Instance.depositSound != null)
+            {
+                GameManager.Instance.audioSource.PlayOneShot(GameManager.Instance.depositSound);
+            }
+
+            if (HeistUI.Instance != null && amount > 0)
+            {
+                string msg = thrownBag ? $"+${amount} Брошено в фургон!" : $"+${amount}";
+                Color col = thrownBag ? new Color(0.35f, 0.95f, 0.45f, 1f) : new Color(0.2f, 1f, 0.4f, 1f);
+                HeistUI.Instance.ShowNotification(msg, col);
+            }
+
+            if (HeistExtractionZone.ActiveTrunkZone != null)
+            {
+                HeistExtractionZone.ActiveTrunkZone.UpdateCargoDisplay();
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdPurchaseCart(string serializedCart, int totalCost, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active || string.IsNullOrEmpty(serializedCart) || totalCost < 0) return;
+            if (TeamStorageManager.Instance == null || GameManager.Instance == null) return;
+
+            var itemsToBuy = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<ItemData, int>>();
+            int verifiedCost = 0;
+
+            string[] pairs = serializedCart.Split(';', System.StringSplitOptions.RemoveEmptyEntries);
+            foreach (var pair in pairs)
+            {
+                string[] parts = pair.Split(':');
+                if (parts.Length == 2 && int.TryParse(parts[1], out int count) && count > 0)
+                {
+                    ItemData item = TeamStorageManager.Instance.catalog != null
+                        ? TeamStorageManager.Instance.catalog.GetItemByName(parts[0])
+                        : null;
+                    if (item == null && PlayerInventory.Instance != null)
+                    {
+                        item = PlayerInventory.Instance.FindItemDataByName(parts[0]);
+                    }
+                    if (item == null) continue;
+
+                    itemsToBuy.Add(new System.Collections.Generic.KeyValuePair<ItemData, int>(item, count));
+                    if (TeamStorageManager.Instance.catalog != null)
+                    {
+                        var entry = TeamStorageManager.Instance.catalog.GetEntry(item);
+                        if (entry != null) verifiedCost += entry.price * count;
+                    }
+                }
+            }
+
+            int finalCost = verifiedCost > 0 ? verifiedCost : totalCost;
+            if (itemsToBuy.Count == 0) return;
+
+            if (TeamStorageManager.Instance.PurchaseCart(itemsToBuy, finalCost))
+            {
+                m_SessionMoney = GameManager.Instance.sessionMoney;
+                m_SyncedTeamStorage = TeamStorageManager.Instance.SerializeStorage();
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdBuyDirectItem(string itemName, int price, bool wantsAutoEquip, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active || string.IsNullOrEmpty(itemName) || price < 0) return;
+            if (GameManager.Instance == null || TeamStorageManager.Instance == null) return;
+
+            ItemData item = TeamStorageManager.Instance.catalog != null
+                ? TeamStorageManager.Instance.catalog.GetItemByName(itemName)
+                : null;
+            if (item == null && PlayerInventory.Instance != null)
+            {
+                item = PlayerInventory.Instance.FindItemDataByName(itemName);
+            }
+            if (item == null) return;
+
+            int verifiedPrice = price;
+            if (TeamStorageManager.Instance.catalog != null)
+            {
+                var entry = TeamStorageManager.Instance.catalog.GetEntry(item);
+                if (entry != null) verifiedPrice = entry.price;
+            }
+
+            if (GameManager.Instance.sessionMoney < verifiedPrice) return;
+            if (!wantsAutoEquip && !TeamStorageManager.Instance.CanAddItem(item, 1)) return;
+
+            GameManager.Instance.sessionMoney -= verifiedPrice;
+            m_SessionMoney = GameManager.Instance.sessionMoney;
+            GameManager.Instance.onMoneyChanged?.Invoke();
+
+            if (wantsAutoEquip && sender != null)
+            {
+                TargetRpcGiveEquipment(sender, item.itemName, 0, 0);
+            }
+            else
+            {
+                TeamStorageManager.Instance.AddItem(item, 1);
+                m_SyncedTeamStorage = TeamStorageManager.Instance.SerializeStorage();
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdBuyAmmo(int ammoTypeInt, int amount, int cost, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active || amount <= 0 || cost < 0 || sender == null) return;
+            if (GameManager.Instance == null) return;
+            if (GameManager.Instance.sessionMoney < cost) return;
+
+            GameManager.Instance.sessionMoney -= cost;
+            m_SessionMoney = GameManager.Instance.sessionMoney;
+            GameManager.Instance.onMoneyChanged?.Invoke();
+
+            TargetRpcGiveAmmo(sender, ammoTypeInt, amount);
+        }
+
+        [TargetRpc]
+        public void TargetRpcGiveAmmo(NetworkConnectionToClient target, int ammoTypeInt, int amount)
+        {
+            if (PlayerInventory.Instance != null)
+            {
+                PlayerInventory.Instance.AddAmmo((AmmoType)ammoTypeInt, amount);
+            }
+            if (StoreUI.Instance != null && StoreUI.Instance.IsStoreOpen)
+            {
+                StoreUI.Instance.RefreshUI();
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdCheatAddMoney(int amount, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active || GameManager.Instance == null) return;
+            GameManager.Instance.sessionMoney += amount;
+            m_SessionMoney = GameManager.Instance.sessionMoney;
+            GameManager.Instance.onMoneyChanged?.Invoke();
         }
 
         [Server]
@@ -507,18 +711,99 @@ namespace WildBunch.Networking.World
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdCollectLootAtPosition(Vector3 pos)
+        public void CmdCollectLootAtPosition(Vector3 pos, NetworkConnectionToClient sender = null)
         {
+            if (!NetworkServer.active || sender == null) return;
+
             LootItem loot = FindLootNear(pos);
-            if (loot != null)
+            if (loot == null)
             {
-                Destroy(loot.gameObject);
+                // Already collected by another player — reject duplicate pickup
+                return;
+            }
+
+            int val = loot.value;
+            int wt = loot.weight;
+            string itemName = loot.data != null ? loot.data.itemName : "Loot";
+
+            Destroy(loot.gameObject);
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.RecalculateMapLoot();
+            }
+
+            RpcDestroyLootAtPosition(pos);
+            TargetRpcGrantLoot(sender, val, wt, itemName);
+        }
+
+        [TargetRpc]
+        public void TargetRpcGrantLoot(NetworkConnectionToClient target, int value, int weight, string itemName)
+        {
+            if (PlayerInventory.Instance == null) return;
+
+            BagTool bag = PlayerInventory.Instance.GetActiveItem() as BagTool;
+            if (bag == null && GameManager.Instance != null)
+            {
+                bag = GameManager.Instance.GetHeldBag();
+            }
+
+            if (bag != null && bag.AddLoot(value, weight))
+            {
+                if (HeistUI.Instance != null)
+                {
+                    HeistUI.Instance.ShowNotification($"+${value} ({itemName})", new Color(0.2f, 1f, 0.45f, 1f));
+                }
+
                 if (GameManager.Instance != null)
                 {
+                    GameManager.Instance.onMoneyChanged?.Invoke();
                     GameManager.Instance.RecalculateMapLoot();
                 }
+
+                PlayerInventory.Instance.RefreshActiveItemUI();
+                PlayerInventory.Instance.onInventoryChanged?.Invoke();
             }
-            RpcDestroyLootAtPosition(pos);
+        }
+
+        [Command(requiresAuthority = false)]
+        public void CmdThrowMolotov(Vector3 spawnPos, Quaternion rot, Vector3 throwVel, Vector3 angularVel, NetworkConnectionToClient sender = null)
+        {
+            if (!NetworkServer.active) return;
+
+            GameObject prefab = FindRegisteredPrefab("MolotovProj");
+            if (prefab == null) prefab = Resources.Load<GameObject>("NetworkSpawnable/MolotovProj");
+            if (prefab != null)
+            {
+                GameObject obj = Instantiate(prefab, spawnPos, rot);
+
+                if (sender != null && sender.identity != null)
+                {
+                    Collider[] bottleCols = obj.GetComponentsInChildren<Collider>();
+                    Collider[] playerCols = sender.identity.GetComponentsInChildren<Collider>();
+                    foreach (var bCol in bottleCols)
+                    {
+                        foreach (var pCol in playerCols)
+                        {
+                            if (bCol != null && pCol != null) Physics.IgnoreCollision(bCol, pCol, true);
+                        }
+                    }
+                }
+
+                Rigidbody rb = obj.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.AddForce(throwVel, ForceMode.VelocityChange);
+                    rb.angularDamping = 1.0f;
+                    rb.maxAngularVelocity = 5.0f;
+                    rb.angularVelocity = angularVel;
+                }
+
+                NetworkServer.Spawn(obj);
+            }
+            else
+            {
+                Debug.LogError("[NetworkWorldState] MolotovProj prefab not found for CmdThrowMolotov!");
+            }
         }
 
         [ClientRpc]
@@ -569,23 +854,34 @@ namespace WildBunch.Networking.World
             }
         }
 
-        public GameObject FindRegisteredPrefab(string prefabName)
+        public GameObject FindRegisteredPrefab(string lookupName)
         {
-            if (string.IsNullOrEmpty(prefabName)) return null;
+            if (string.IsNullOrEmpty(lookupName) || registeredSpawnPrefabs == null) return null;
 
-            if (registeredSpawnPrefabs != null)
+            // 1. Exact match by WorldEquipment.itemData.itemName (handles localized names like "Кольт")
+            foreach (var p in registeredSpawnPrefabs)
             {
-                var found = registeredSpawnPrefabs.Find(p => p != null && 
-                    (string.Equals(p.name, prefabName, System.StringComparison.OrdinalIgnoreCase) ||
-                     p.name.StartsWith(prefabName, System.StringComparison.OrdinalIgnoreCase)));
-                if (found != null) return found;
+                if (p == null) continue;
+                var we = p.GetComponent<WorldEquipment>();
+                if (we != null && we.itemData != null)
+                {
+                    if (string.Equals(we.itemData.itemName, lookupName, System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(we.itemData.name, lookupName, System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        return p;
+                    }
+                }
             }
 
-            return null;
+            // 2. Fallback match by prefab asset name (for placed utilities like M_Placed, B_Placed, D_Placed)
+            var found = registeredSpawnPrefabs.Find(p => p != null &&
+                (string.Equals(p.name, lookupName, System.StringComparison.OrdinalIgnoreCase) ||
+                 p.name.StartsWith(lookupName, System.StringComparison.OrdinalIgnoreCase)));
+            return found;
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdSpawnDroppedEquipment(uint senderNetId, string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight)
+        public void CmdSpawnDroppedEquipment(string itemName, Vector3 pos, Quaternion rot, Vector3 linearVel, Vector3 angularVel, int money, int weight, NetworkConnectionToClient sender = null)
         {
             if (!NetworkServer.active) return;
 
@@ -615,6 +911,12 @@ namespace WildBunch.Networking.World
 
                 // Authoritative Mirror Spawn across all clients and future late-joiners
                 NetworkServer.Spawn(obj);
+
+                var eqSync = obj.GetComponent<NetworkWorldEquipmentSync>();
+                if (eqSync != null)
+                {
+                    eqSync.ServerSetBagData(money, weight);
+                }
             }
             else
             {
@@ -623,7 +925,7 @@ namespace WildBunch.Networking.World
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdPickupWorldEquipment(uint senderNetId, uint equipmentNetId)
+        public void CmdPickupWorldEquipment(uint equipmentNetId, NetworkConnectionToClient sender = null)
         {
             if (!NetworkServer.active) return;
 
@@ -639,7 +941,8 @@ namespace WildBunch.Networking.World
                 return;
             }
 
-            if (!NetworkServer.spawned.TryGetValue(senderNetId, out NetworkIdentity playerIdentity) || playerIdentity == null)
+            NetworkIdentity playerIdentity = sender != null ? sender.identity : null;
+            if (playerIdentity == null)
             {
                 return;
             }
@@ -648,7 +951,7 @@ namespace WildBunch.Networking.World
             float dist = Vector3.Distance(playerIdentity.transform.position, equipIdentity.transform.position);
             if (dist > 5.5f)
             {
-                Debug.LogWarning($"[NetworkWorldState] Pickup rejected: Player {senderNetId} is too far ({dist:F1}m) from {equipIdentity.name}.");
+                Debug.LogWarning($"[NetworkWorldState] Pickup rejected: Player {playerIdentity.netId} is too far ({dist:F1}m) from {equipIdentity.name}.");
                 return;
             }
 
@@ -660,7 +963,7 @@ namespace WildBunch.Networking.World
             NetworkServer.Destroy(equipIdentity.gameObject);
 
             // Give to the requesting player
-            TargetRpcGiveEquipment(playerIdentity.connectionToClient, itemName, money, weight);
+            TargetRpcGiveEquipment(sender, itemName, money, weight);
         }
 
         [TargetRpc]
@@ -686,12 +989,17 @@ namespace WildBunch.Networking.World
                     Debug.Log($"[NetworkWorldState] Bag loaded with money: ${money}");
                 }
             }
+
+            if (StoreUI.Instance != null && StoreUI.Instance.IsStoreOpen)
+            {
+                StoreUI.Instance.RefreshUI();
+            }
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdTakeItemFromStorage(uint senderNetId, string itemName)
+        public void CmdTakeItemFromStorage(string itemName, NetworkConnectionToClient sender = null)
         {
-            if (!NetworkServer.active) return;
+            if (!NetworkServer.active || sender == null) return;
 
             if (TeamStorageManager.Instance == null) return;
             ItemData itemData = TeamStorageManager.Instance.catalog != null ? TeamStorageManager.Instance.catalog.GetItemByName(itemName) : null;
@@ -708,19 +1016,14 @@ namespace WildBunch.Networking.World
                 return;
             }
 
-            if (!NetworkServer.spawned.TryGetValue(senderNetId, out NetworkIdentity playerIdentity) || playerIdentity == null)
-            {
-                return;
-            }
-
             TeamStorageManager.Instance.RemoveItem(itemData, 1);
             ServerSyncTeamStorage(TeamStorageManager.Instance.SerializeStorage());
 
-            TargetRpcGiveEquipment(playerIdentity.connectionToClient, itemData.itemName, 0, 0);
+            TargetRpcGiveEquipment(sender, itemData.itemName, 0, 0);
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdPlaceMine(uint senderNetId, Vector3 pos, Quaternion rot)
+        public void CmdPlaceMine(Vector3 pos, Quaternion rot, NetworkConnectionToClient sender = null)
         {
             if (!NetworkServer.active) return;
 
@@ -738,7 +1041,7 @@ namespace WildBunch.Networking.World
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdPlaceBarricade(uint senderNetId, Vector3 pos, Quaternion rot)
+        public void CmdPlaceBarricade(Vector3 pos, Quaternion rot, NetworkConnectionToClient sender = null)
         {
             if (!NetworkServer.active) return;
 
@@ -756,7 +1059,7 @@ namespace WildBunch.Networking.World
         }
 
         [Command(requiresAuthority = false)]
-        public void CmdPlaceDynamite(uint senderNetId, Vector3 pos, Quaternion rot)
+        public void CmdPlaceDynamite(Vector3 pos, Quaternion rot, NetworkConnectionToClient sender = null)
         {
             if (!NetworkServer.active) return;
 
@@ -832,6 +1135,12 @@ namespace WildBunch.Networking.World
                 if (show) HeistUI.Instance.ShowLoadingScreen();
                 else HeistUI.Instance.HideLoadingScreen();
             }
+        }
+
+        [ClientRpc]
+        public void RpcPlayExplosionFx(Vector3 pos)
+        {
+            ProceduralExplosionFX.Spawn(pos, 1.65f);
         }
 
         private DestructibleWall FindWallNear(Vector3 pos)

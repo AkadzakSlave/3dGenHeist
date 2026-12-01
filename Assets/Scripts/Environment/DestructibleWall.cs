@@ -10,6 +10,10 @@ public class DestructibleWall : MonoBehaviour
     
     [Header("FMOD")]
     public EventReference wallHitEvent;
+
+    [Header("Visual Effects")]
+    [Tooltip("Префаб анимации разрушения стены (если пусто, подгружается Resources/FX/BreakDownFX)")]
+    public GameObject breakAnimationPrefab;
     
     [Header("Cooldown Settings")]
     [Tooltip("Минимальная задержка между ударами кувалды (синхронизировано со скоростью взмаха молота)")]
@@ -83,6 +87,40 @@ public class DestructibleWall : MonoBehaviour
         if (GameManager.Instance != null)
         {
             GameManager.Instance.StartHeist();
+        }
+
+        // Проигрываем эффект разрушения стены (если назначен кастомный префаб — используем его, иначе процедурные обломки + пыль)
+        if (breakAnimationPrefab != null)
+        {
+            Instantiate(breakAnimationPrefab, transform.position, transform.rotation);
+        }
+        else
+        {
+            Renderer wallRend = GetComponentInChildren<Renderer>();
+            Material wallMat = wallRend != null ? wallRend.sharedMaterial : null;
+            Vector3 wallSize = wallRend != null ? wallRend.bounds.size : new Vector3(2.2f, 2.6f, 0.5f);
+            Vector3 wallCenter = wallRend != null ? wallRend.bounds.center : transform.position;
+
+            // Вычисляем направление удара от ближайшего игрока/камеры в сторону стены
+            Vector3 impactDir = transform.forward;
+            PlayerMovement[] players = FindObjectsByType<PlayerMovement>();
+            float minDist = float.MaxValue;
+            foreach (var pm in players)
+            {
+                if (pm == null) continue;
+                float d = Vector3.Distance(pm.transform.position, wallCenter);
+                if (d < minDist)
+                {
+                    minDist = d;
+                    impactDir = (wallCenter - pm.transform.position).normalized;
+                }
+            }
+            if (minDist == float.MaxValue && Camera.main != null)
+            {
+                impactDir = (wallCenter - Camera.main.transform.position).normalized;
+            }
+
+            ProceduralWallBreakFX.Spawn(wallCenter, transform.rotation, wallSize, wallMat, impactDir);
         }
 
         Destroy(gameObject);

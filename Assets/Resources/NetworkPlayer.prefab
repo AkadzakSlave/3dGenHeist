@@ -2925,11 +2925,11 @@ GameObject:
   - component: {fileID: 4180986155629760432}
   - component: {fileID: 5587208239039230747}
   - component: {fileID: 1316934317074228223}
-  - component: {fileID: 7930316298041533037}
-  - component: {fileID: 7662739265067521229}
-  - component: {fileID: 2593471506427101248}
-  - component: {fileID: 8433176577215767802}
-  - component: {fileID: 5243089212440827332}
+  - component: {fileID: 6337962287905128334}
+  - component: {fileID: 8804436069191506071}
+  - component: {fileID: 1150542673565730376}
+  - component: {fileID: 4280515474527685310}
+  - component: {fileID: 2985510127369603271}
   m_Layer: 2
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -3140,13 +3140,7 @@ Animator:
   m_LinearVelocityBlending: 0
   m_StabilizeFeet: 0
   m_AnimatePhysics: 0
-  m_WarningMessage: "\nBinding warning: Some generic clip(s) animate transforms that
-    are already bound by a Humanoid avatar. These transforms can only be changed
-    by Humanoid clips.\n\tTransform 'DEF-head'\n\tTransform 'DEF-hand.l'\n\tTransform
-    'DEF-head'\n\tTransform 'DEF-forearm.l'\n\tTransform 'DEF-hand.l'\n\tTransform
-    'DEF-upperarm.r'\n\tTransform 'DEF-forearm.r'\n\tTransform 'DEF-upperarm.l'\n\tTransform
-    'DEF-f_index.002.r'\n\tTransform 'DEF-f_middle.r'\n\tand more ...\n\tFrom animation
-    clip 'Armature|3pThompson_Idle'\n\tFrom animation clip 'Armature|3pThompson_Walk'"
+  m_WarningMessage: 
   m_HasTransformHierarchy: 1
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
@@ -3227,7 +3221,7 @@ CapsuleCollider:
   m_Height: 2
   m_Direction: 1
   m_Center: {x: 0, y: 1, z: 0}
---- !u!114 &7930316298041533037
+--- !u!114 &6337962287905128334
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3244,7 +3238,7 @@ MonoBehaviour:
   serverOnly: 0
   visibility: 0
   hasSpawned: 0
---- !u!114 &7662739265067521229
+--- !u!114 &8804436069191506071
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3279,7 +3273,7 @@ MonoBehaviour:
   rotationSensitivity: 0.01
   positionPrecision: 0.01
   scalePrecision: 0.01
---- !u!114 &2593471506427101248
+--- !u!114 &1150542673565730376
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3301,7 +3295,7 @@ MonoBehaviour:
   playerCameraController: {fileID: 0}
   playerInteraction: {fileID: 0}
   remoteBodyMesh: {fileID: 0}
---- !u!114 &8433176577215767802
+--- !u!114 &4280515474527685310
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3320,9 +3314,10 @@ MonoBehaviour:
   inventory: {fileID: 0}
   movement: {fileID: 0}
   playerCam: {fileID: 0}
+  characterAnimator: {fileID: 0}
   thirdPersonHammer: {fileID: 0}
   spineOrHeadBone: {fileID: 0}
---- !u!114 &5243089212440827332
+--- !u!114 &2985510127369603271
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -33979,13 +33974,7 @@ PrefabInstance:
       objectReference: {fileID: 9100000, guid: bf8e9948864d7924bb522905c81f3ae1, type: 2}
     - target: {fileID: 5866666021909216657, guid: 77db5834f4c8f874593860a403085589, type: 3}
       propertyPath: m_WarningMessage
-      value: "\nBinding warning: Some generic clip(s) animate transforms that are
-        already bound by a Humanoid avatar. These transforms can only be changed
-        by Humanoid clips.\n\tTransform 'DEF-head'\n\tTransform 'DEF-hand.l'\n\tTransform
-        'DEF-head'\n\tTransform 'DEF-forearm.l'\n\tTransform 'DEF-hand.l'\n\tTransform
-        'DEF-upperarm.r'\n\tTransform 'DEF-forearm.r'\n\tTransform 'DEF-upperarm.l'\n\tTransform
-        'DEF-f_index.002.r'\n\tTransform 'DEF-f_middle.r'\n\tand more ...\n\tFrom
-        animation clip 'Armature|3pThompson_Idle'\n\tFrom animation clip 'Armature|3pThompson_Walk'"
+      value: 
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

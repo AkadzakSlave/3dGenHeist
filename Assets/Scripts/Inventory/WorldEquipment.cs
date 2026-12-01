@@ -28,8 +28,66 @@ public class WorldEquipment : MonoBehaviour, IInteractable
         pickupCooldownUntil = Time.time + duration;
     }
 
+    private void Start()
+    {
+        IgnoreAllPlayerCollisions();
+    }
+
+    private void OnEnable()
+    {
+        IgnoreAllPlayerCollisions();
+    }
+
+    /// <summary>
+    /// Делает выброшенный предмет «прозрачным» для всех игроков (как в Lethal Company / MIMESIS):
+    /// предмет физически падает на пол и отскакивает от стен, но никогда не толкает игроков и не мешает ходьбе.
+    /// </summary>
+    public void IgnoreAllPlayerCollisions()
+    {
+        Collider[] myCols = GetComponentsInChildren<Collider>(true);
+        if (myCols == null || myCols.Length == 0) return;
+
+        // Игнорируем все CharacterController
+        CharacterController[] controllers = FindObjectsByType<CharacterController>();
+        foreach (var cc in controllers)
+        {
+            if (cc == null) continue;
+            foreach (var col in myCols)
+            {
+                if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, cc, true);
+            }
+        }
+
+        // Игнорируем все коллайдеры на телах игроков
+        PlayerMovement[] players = FindObjectsByType<PlayerMovement>();
+        foreach (var pm in players)
+        {
+            if (pm == null) continue;
+            Collider[] pCols = pm.GetComponentsInChildren<Collider>(true);
+            foreach (var pCol in pCols)
+            {
+                if (pCol == null || pCol.isTrigger) continue;
+                foreach (var col in myCols)
+                {
+                    if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, pCol, true);
+                }
+            }
+        }
+    }
+
     private void OnCollisionEnter(Collision collision)
     {
+        // Если всё-таки коснулись нового игрока — мгновенно отключаем коллизию с ним
+        if (collision.collider != null && (collision.collider is CharacterController || collision.collider.GetComponentInParent<PlayerMovement>() != null))
+        {
+            Collider[] myCols = GetComponentsInChildren<Collider>(true);
+            foreach (var col in myCols)
+            {
+                if (col != null && !col.isTrigger) Physics.IgnoreCollision(col, collision.collider, true);
+            }
+            return;
+        }
+
         if (dropSound.IsNull) return;
         
         // Защита от спама звуком (задержка 0.5с между ударами)
@@ -72,12 +130,7 @@ public class WorldEquipment : MonoBehaviour, IInteractable
             {
                 if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemData != null)
                 {
-                    uint localId = 0;
-                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
-                    {
-                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
-                    }
-                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdTakeItemFromStorage(localId, itemData.itemName);
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdTakeItemFromStorage(itemData.itemName);
                 }
             }
             else
@@ -99,12 +152,7 @@ public class WorldEquipment : MonoBehaviour, IInteractable
         {
             if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
             {
-                uint localId = 0;
-                if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
-                {
-                    localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
-                }
-                WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipment(localId, netIdentity.netId);
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdPickupWorldEquipment(netIdentity.netId);
             }
             return;
         }

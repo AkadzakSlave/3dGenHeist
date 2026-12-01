@@ -108,9 +108,10 @@ public class PlayerInteraction : MonoBehaviour
     public void InitializeLocalPlayer()
     {
         Instance = this;
-        if (playerCamera == null && Camera.main != null)
+        if (playerCamera == null)
         {
-            playerCamera = Camera.main.transform;
+            Camera ownCam = GetComponentInChildren<Camera>(true);
+            playerCamera = ownCam != null ? ownCam.transform : (Camera.main != null ? Camera.main.transform : null);
         }
 
         if (playerMovement == null)
@@ -150,9 +151,16 @@ public class PlayerInteraction : MonoBehaviour
 
     private void Start()
     {
-        if (playerCamera == null && Camera.main != null)
+        // Удалённые игроки в мультиплеере НИКОГДА не должны трогать Camera.main или перепривязывать оружие!
+        if (!IsLocalPlayer())
         {
-            playerCamera = Camera.main.transform;
+            return;
+        }
+
+        if (playerCamera == null)
+        {
+            Camera ownCam = GetComponentInChildren<Camera>(true);
+            playerCamera = ownCam != null ? ownCam.transform : (Camera.main != null ? Camera.main.transform : null);
         }
 
         if (playerMovement == null)
@@ -289,6 +297,9 @@ public class PlayerInteraction : MonoBehaviour
 
     public void ApplyHoldingMode()
     {
+        // Защита: удалённый игрок не имеет права перепривязывать предметы локального игрока!
+        if (!IsLocalPlayer()) return;
+
         Transform targetParent = null;
 
         if (holdingMode == ItemHoldingMode.CameraBound)
@@ -305,11 +316,11 @@ public class PlayerInteraction : MonoBehaviour
             itemHolderRoot.SetParent(targetParent, true);
         }
 
-        // Переключаем родительский объект для всех экипируемых предметов инвентаря
-        // Сохраняем мировые координаты (true), чтобы каждый предмет остался на своей авторской позиции
-        if (PlayerInventory.Instance != null && PlayerInventory.Instance.allPossibleItems != null)
+        // Переключаем родительский объект ТОЛЬКО для собственного инвентаря этого игрока
+        PlayerInventory ownInventory = GetComponent<PlayerInventory>();
+        if (ownInventory != null && ownInventory.allPossibleItems != null)
         {
-            foreach (var item in PlayerInventory.Instance.allPossibleItems)
+            foreach (var item in ownInventory.allPossibleItems)
             {
                 if (item == null) continue;
                 if (targetParent != null && item.transform.parent != targetParent)
@@ -564,8 +575,8 @@ public class PlayerInteraction : MonoBehaviour
             // Строгий конус: предмет должен быть почти точно по центру (~18 градусов)
             if (dot < 0.95f) continue;
 
-            // Проверка прямой видимости
-            if (!col.isTrigger && Physics.Raycast(origin, dir, out RaycastHit losHit, dist, obstacleMask, QueryTriggerInteraction.Ignore))
+            // Проверка прямой видимости (включая триггеры сейфов — чтобы сейф никогда не подсвечивался сквозь стену!)
+            if (Physics.Raycast(origin, dir, out RaycastHit losHit, dist, obstacleMask, QueryTriggerInteraction.Ignore))
             {
                 if (losHit.collider != col && !losHit.collider.transform.IsChildOf(((Component)candidate).transform))
                 {

@@ -47,7 +47,17 @@ public class PlacedDynamite : NetworkBehaviour
         {
             if (isServer)
             {
-                RpcPlayExplosionEffects(transform.position);
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.RpcPlayExplosionFx(transform.position);
+                }
+                if (!explosionSound.IsNull)
+                {
+                    EventInstance explosionInstance = RuntimeManager.CreateInstance(explosionSound);
+                    explosionInstance.set3DAttributes(RuntimeUtils.To3DAttributes(transform.position));
+                    explosionInstance.start();
+                    explosionInstance.release();
+                }
                 ApplyExplosionDamage();
                 NetworkServer.Destroy(gameObject);
             }
@@ -117,6 +127,10 @@ public class PlacedDynamite : NetworkBehaviour
         if (explosionEffectPrefab != null)
         {
             Instantiate(explosionEffectPrefab, pos, Quaternion.identity);
+        }
+        else
+        {
+            ProceduralExplosionFX.Spawn(pos, 1.75f);
         }
 
         if (!explosionSound.IsNull)

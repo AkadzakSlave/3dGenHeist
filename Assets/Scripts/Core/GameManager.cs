@@ -127,6 +127,20 @@ public class GameManager : MonoBehaviour
         onGlobalBalanceChanged?.Invoke();
         onMoneyChanged?.Invoke();
 
+        // В оффлайн-запуске Mirror автоматически скрывает сценовые объекты с NetworkIdentity.
+        // Включаем их обратно, чтобы предметы в лобби были видны сразу при запуске сцены!
+        if (!Mirror.NetworkServer.active && !Mirror.NetworkClient.active)
+        {
+            WorldEquipment[] sceneEquipment = FindObjectsByType<WorldEquipment>(FindObjectsInactive.Include);
+            foreach (var eq in sceneEquipment)
+            {
+                if (eq != null && !eq.gameObject.activeSelf && eq.GetComponent<Mirror.NetworkIdentity>() != null)
+                {
+                    eq.gameObject.SetActive(true);
+                }
+            }
+        }
+
         if (isInLobby && lobbySpawnPoint != null)
         {
             StartCoroutine(TeleportPlayer(lobbySpawnPoint.position, lobbySpawnPoint.rotation));
@@ -532,8 +546,9 @@ public class GameManager : MonoBehaviour
 
         if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
         {
-            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney);
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
             WildBunch.Networking.World.NetworkWorldState.Instance.ServerRegenerateNewSeed();
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(true);
         }
 
         Debug.Log($"<color=orange>[Economy] День {currentDay} завершен. Накоплено: ${accumulatedOperationMoney} / ${operationTargetQuota}</color>");
@@ -574,6 +589,11 @@ public class GameManager : MonoBehaviour
                 yield return StartCoroutine(TeleportPlayer(motelSpawnPoint.position, motelSpawnPoint.rotation));
             }
             isInLobby = false;
+            if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
+                WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(false);
+            }
             if (heistUI != null) heistUI.HideLoadingScreen();
         }
         else
@@ -886,6 +906,12 @@ public class GameManager : MonoBehaviour
         if (lobbySpawnPoint != null)
         {
             yield return StartCoroutine(TeleportPlayer(lobbySpawnPoint.position, lobbySpawnPoint.rotation));
+        }
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncEconomy(currentDay, operationTargetQuota, accumulatedOperationMoney, depositedMoney, sessionMoney);
+            WildBunch.Networking.World.NetworkWorldState.Instance.RpcShowLoadingScreen(false);
         }
 
         if (heistUI != null) heistUI.HideLoadingScreen();

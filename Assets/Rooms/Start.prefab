@@ -1530,6 +1530,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 3982183194069170432}
     m_Modifications:
+    - target: {fileID: 1675306934606881429, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
+      propertyPath: _assetId
+      value: 663043568
+      objectReference: {fileID: 0}
     - target: {fileID: 2218685468410544309, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
       propertyPath: m_Name
       value: Van_Room
@@ -1586,9 +1590,17 @@ PrefabInstance:
       propertyPath: m_LocalPosition.z
       value: 3.65
       objectReference: {fileID: 0}
+    - target: {fileID: 3615196480670602131, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
+      propertyPath: _assetId
+      value: 663043568
+      objectReference: {fileID: 0}
     - target: {fileID: 5796112045519723827, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
       propertyPath: m_IsActive
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6334695893240343672, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
+      propertyPath: _assetId
+      value: 663043568
       objectReference: {fileID: 0}
     - target: {fileID: 6994988977824919396, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
       propertyPath: m_LocalScale.x
@@ -1605,6 +1617,10 @@ PrefabInstance:
     - target: {fileID: 6994988977824919396, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
       propertyPath: m_LocalPosition.y
       value: -0.87
+      objectReference: {fileID: 0}
+    - target: {fileID: 7884214874891581687, guid: 2006e2e306c223847acb5fec4837a0c4, type: 3}
+      propertyPath: _assetId
+      value: 663043568
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

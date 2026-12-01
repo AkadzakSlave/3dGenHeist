@@ -242,10 +242,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7a337ab8f8cdcc44ab3e790c0c255a82, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorldEquipment
-  syncMethod: 0
-  syncDirection: 0
-  syncMode: 0
-  syncInterval: 0
   dropSound:
     Guid:
       Data1: 1664423562
@@ -318,7 +314,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Mirror::Mirror.NetworkIdentity
   sceneId: 0
-  _assetId: 1331555054
+  _assetId: 2481717126
   serverOnly: 0
   visibility: 0
   hasSpawned: 0

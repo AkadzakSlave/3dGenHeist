@@ -83,8 +83,14 @@ public class PlacedMine : NetworkBehaviour
         {
             if (isServer)
             {
-                // Вызываем визуальные эффекты и звук на всех клиентах
-                RpcPlayExplosionEffects(transform.position);
+                // Вызываем визуальные эффекты через постоянный NetworkWorldState (чтобы RPC не терялся при Destroy)
+                if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+                {
+                    WildBunch.Networking.World.NetworkWorldState.Instance.RpcPlayExplosionFx(transform.position);
+                }
+
+                // Проигрываем звук взрыва и кастомный префаб (если назначен)
+                PlaySoundOnly(transform.position);
 
                 // Наносим серверный урон игрокам и врагам
                 ApplyExplosionDamage();
@@ -135,20 +141,29 @@ public class PlacedMine : NetworkBehaviour
         PlayLocalEffects(pos);
     }
 
+    private void PlaySoundOnly(Vector3 pos)
+    {
+        if (!explosionSound.IsNull)
+        {
+            EventInstance soundInst = RuntimeManager.CreateInstance(explosionSound);
+            soundInst.set3DAttributes(RuntimeUtils.To3DAttributes(pos));
+            soundInst.start();
+            soundInst.release();
+        }
+    }
+
     private void PlayLocalEffects(Vector3 pos)
     {
         if (explosionEffectPrefab != null)
         {
             Instantiate(explosionEffectPrefab, pos, Quaternion.identity);
         }
-
-        if (!explosionSound.IsNull)
+        else
         {
-            EventInstance soundInst = RuntimeManager.CreateInstance(explosionSound);
-            soundInst.set3DAttributes(RuntimeUtils.To3DAttributes(gameObject));
-            soundInst.start();
-            soundInst.release();
+            ProceduralExplosionFX.Spawn(pos, 1.5f);
         }
+
+        PlaySoundOnly(pos);
     }
 
     private void OnDrawGizmosSelected()

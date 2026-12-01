@@ -99,12 +99,53 @@ public class EnemyHealth : MonoBehaviour
 
         onDamaged?.Invoke();
 
+        // Sync damage to clients via NetworkEnemySync
+        var netSync = GetComponentInParent<WildBunch.Networking.World.NetworkEnemySync>();
+        if (Mirror.NetworkServer.active && netSync != null)
+        {
+            netSync.ServerNotifyDamaged(currentHealth);
+        }
+
         Debug.Log($"[EnemyHealth] {name} took {damage} damage. HP: {currentHealth}/{maxHealth}");
 
         if (currentHealth <= 0)
         {
             Die();
         }
+    }
+
+    public void PlayRemoteDamagedFeedback()
+    {
+        FlashRed();
+        if (enemyController != null && enemyController.data != null && !enemyController.data.hurtVoiceEvent.IsNull)
+        {
+            FMODUnity.RuntimeManager.PlayOneShot(enemyController.data.hurtVoiceEvent, transform.position);
+        }
+        onDamaged?.Invoke();
+    }
+
+    public void PlayRemoteDeathFeedback()
+    {
+        if (isDead) return;
+        isDead = true;
+        onDeath?.Invoke();
+
+        if (enemyController != null && enemyController.data != null && !enemyController.data.deathVoiceEvent.IsNull)
+        {
+            FMODUnity.RuntimeManager.PlayOneShot(enemyController.data.deathVoiceEvent, transform.position);
+        }
+
+        Animator anim = GetComponentInChildren<Animator>();
+        if (anim != null && anim.enabled)
+        {
+            anim.SetTrigger(DieTriggerHash);
+        }
+
+        var agent = GetComponent<UnityEngine.AI.NavMeshAgent>();
+        if (agent != null) agent.enabled = false;
+
+        var colliders = GetComponentsInChildren<Collider>();
+        foreach (var c in colliders) c.enabled = false;
     }
 
     private void FlashRed()
@@ -195,9 +236,33 @@ public class EnemyHealth : MonoBehaviour
             EnemyManager.Instance.UnregisterEnemy(enemyController);
         }
 
+        var netSync = GetComponentInParent<WildBunch.Networking.World.NetworkEnemySync>();
+        if (Mirror.NetworkServer.active && netSync != null)
+        {
+            netSync.ServerNotifyDied();
+        }
+
         if (destroyOnDeath)
         {
-            Destroy(enemyController != null ? enemyController.gameObject : gameObject, destroyDelay);
+            GameObject rootObj = enemyController != null ? enemyController.gameObject : gameObject;
+            var netId = rootObj.GetComponent<Mirror.NetworkIdentity>();
+            if (Mirror.NetworkServer.active && netId != null && netId.netId != 0)
+            {
+                StartCoroutine(ServerDestroyAfterDelay(rootObj, destroyDelay));
+            }
+            else
+            {
+                Destroy(rootObj, destroyDelay);
+            }
+        }
+    }
+
+    private IEnumerator ServerDestroyAfterDelay(GameObject obj, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        if (obj != null && Mirror.NetworkServer.active)
+        {
+            Mirror.NetworkServer.Destroy(obj);
         }
     }
 }

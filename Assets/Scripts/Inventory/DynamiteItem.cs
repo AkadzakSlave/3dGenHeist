@@ -26,7 +26,7 @@ public class DynamiteItem : EquipableItem
 
     private void Start()
     {
-        if (handMesh != null) handMesh.SetActive(false);
+        if (!isEquipped && handMesh != null) handMesh.SetActive(false);
     }
 
     private void Update()
@@ -131,12 +131,7 @@ public class DynamiteItem : EquipableItem
             {
                 if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
                 {
-                    uint localId = 0;
-                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
-                    {
-                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
-                    }
-                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceDynamite(localId, placePosition, placeRotation);
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceDynamite(placePosition, placeRotation);
                 }
             }
             else

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 public class HeistExtractionZone : MonoBehaviour, IInteractable
 {
@@ -217,11 +217,21 @@ public class HeistExtractionZone : MonoBehaviour, IInteractable
         if (bag == null || bag.storedMoney <= 0) return;
 
         int moneyExtracted = bag.storedMoney;
-        GameManager.Instance.depositedMoney += moneyExtracted;
-
         bag.storedMoney = 0;
         bag.storedWeight = 0;
 
+        if (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+        {
+            if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.CmdDepositBagMoney(moneyExtracted);
+            }
+            GameManager.Instance.onMoneyChanged?.Invoke();
+            Debug.Log($"<color=green>[Van] Отправлен запрос на разгрузку сумки: +${moneyExtracted}</color>");
+            return;
+        }
+
+        GameManager.Instance.depositedMoney += moneyExtracted;
         GameManager.Instance.onMoneyChanged?.Invoke();
 
         if (GameManager.Instance.audioSource != null && GameManager.Instance.depositSound != null)
@@ -246,6 +256,11 @@ public class HeistExtractionZone : MonoBehaviour, IInteractable
         {
             if (droppedItem.itemData.itemType == ItemType.Tool && droppedItem.storedMoney > 0)
             {
+                // В сети физическую сумку в кузове обрабатывает ТОЛЬКО Сервер
+                if (Mirror.NetworkClient.active && !Mirror.NetworkServer.active)
+                {
+                    return;
+                }
                 ExtractBag(droppedItem);
                 return;
             }
@@ -254,6 +269,12 @@ public class HeistExtractionZone : MonoBehaviour, IInteractable
         // 2. Игрок зашел в зону кузова/багажника
         if (other.CompareTag("Player") || other.GetComponent<CharacterController>() != null || other.GetComponentInParent<PlayerMovement>() != null)
         {
+            // В сети реагируем только на локального игрока
+            var netIdentity = other.GetComponentInParent<Mirror.NetworkIdentity>();
+            if (netIdentity != null && (Mirror.NetworkClient.active || Mirror.NetworkServer.active) && !netIdentity.isLocalPlayer)
+            {
+                return;
+            }
             isPlayerInside = true;
             ActiveTrunkZone = this;
         }
@@ -263,6 +284,11 @@ public class HeistExtractionZone : MonoBehaviour, IInteractable
     {
         if (other.CompareTag("Player") || other.GetComponent<CharacterController>() != null || other.GetComponentInParent<PlayerMovement>() != null)
         {
+            var netIdentity = other.GetComponentInParent<Mirror.NetworkIdentity>();
+            if (netIdentity != null && (Mirror.NetworkClient.active || Mirror.NetworkServer.active) && !netIdentity.isLocalPlayer)
+            {
+                return;
+            }
             isPlayerInside = false;
             if (ActiveTrunkZone == this)
             {
@@ -278,14 +304,28 @@ public class HeistExtractionZone : MonoBehaviour, IInteractable
 
     private void ExtractBag(WorldEquipment bagOnFloor)
     {
-        if (GameManager.Instance == null) return;
+        if (GameManager.Instance == null || bagOnFloor == null || bagOnFloor.storedMoney <= 0) return;
 
         int moneyExtracted = bagOnFloor.storedMoney;
+
+        var eqSync = bagOnFloor.GetComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>();
+        if (Mirror.NetworkServer.active && eqSync != null)
+        {
+            eqSync.ServerSetBagData(0, 0);
+        }
+        else
+        {
+            bagOnFloor.storedMoney = 0;
+            bagOnFloor.storedWeight = 0;
+        }
+
+        if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null)
+        {
+            WildBunch.Networking.World.NetworkWorldState.Instance.ServerDepositMoney(moneyExtracted, true);
+            return;
+        }
+
         GameManager.Instance.depositedMoney += moneyExtracted;
-
-        bagOnFloor.storedMoney = 0;
-        bagOnFloor.storedWeight = 0;
-
         GameManager.Instance.onMoneyChanged?.Invoke();
 
         if (GameManager.Instance.audioSource != null && GameManager.Instance.depositSound != null)

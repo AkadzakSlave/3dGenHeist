@@ -141,6 +141,13 @@ namespace WildBunch.Networking.Players
 
             CreateNameplate();
 
+            // Игнорируем физические коллизии игрока со всеми выброшенными предметами в мире
+            WorldEquipment[] allItems = FindObjectsByType<WorldEquipment>();
+            foreach (var we in allItems)
+            {
+                if (we != null) we.IgnoreAllPlayerCollisions();
+            }
+
             if (!isLocalPlayer)
             {
                 // Disable remote player local sensory and input components

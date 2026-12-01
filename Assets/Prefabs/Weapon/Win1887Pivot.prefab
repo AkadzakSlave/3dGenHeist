@@ -92,6 +92,10 @@ PrefabInstance:
       propertyPath: m_IsKinematic
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 8163219249973045199, guid: 444b0851ab5f82c4e9be3c05d0bccff3, type: 3}
+      propertyPath: _assetId
+      value: 28430843
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

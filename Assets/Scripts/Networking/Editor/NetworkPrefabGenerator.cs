@@ -132,19 +132,19 @@ namespace WildBunch.Networking.Editor
                 root.transform.localRotation = Quaternion.identity;
                 root.transform.localScale = authorScale;
 
-                // Strip any child NetworkIdentities (Mirror forbids child NetworkIdentities in prefabs)
+                // Strip any child NetworkBehaviours and NetworkIdentities (Mirror forbids child NetworkIdentities in prefabs)
+                foreach (var childNetBeh in root.GetComponentsInChildren<NetworkBehaviour>(true))
+                {
+                    if (childNetBeh.gameObject != root)
+                    {
+                        Object.DestroyImmediate(childNetBeh, true);
+                    }
+                }
                 foreach (var childNetId in root.GetComponentsInChildren<NetworkIdentity>(true))
                 {
                     if (childNetId.gameObject != root)
                     {
                         Object.DestroyImmediate(childNetId, true);
-                    }
-                }
-                foreach (var childNetRb in root.GetComponentsInChildren<NetworkRigidbodyReliable>(true))
-                {
-                    if (childNetRb.gameObject != root)
-                    {
-                        Object.DestroyImmediate(childNetRb, true);
                     }
                 }
 
@@ -162,9 +162,16 @@ namespace WildBunch.Networking.Editor
                 var netPlayer = root.GetComponent<NetworkPlayerIdentity>();
                 if (netPlayer == null) netPlayer = root.AddComponent<NetworkPlayerIdentity>();
 
-                // Add NetworkItemSync
+                // Add NetworkItemSync (handles locomotion, held items, and weapon animations cleanly)
                 var itemSync = root.GetComponent<NetworkItemSync>();
                 if (itemSync == null) itemSync = root.AddComponent<NetworkItemSync>();
+
+                // Remove NetworkAnimator if present (it conflicts with dual Animators on root + NewRigGansta and causes T-pose)
+                var existingNetAnim = root.GetComponent<NetworkAnimator>();
+                if (existingNetAnim != null)
+                {
+                    Object.DestroyImmediate(existingNetAnim, true);
+                }
 
                 // Ensure PlayerBodyVisibility exists
                 var bodyVis = root.GetComponent<PlayerBodyVisibility>();
@@ -201,7 +208,20 @@ namespace WildBunch.Networking.Editor
         {
             "Assets/Prefabs/Utility/Mine/M_Placed.prefab",
             "Assets/Prefabs/Utility/Barricade/B_Placed.prefab",
-            "Assets/Prefabs/Utility/Dynamite_prefabs/D_Placed.prefab"
+            "Assets/Prefabs/Utility/Dynamite_prefabs/D_Placed.prefab",
+            "Assets/Prefabs/Utility/Molotov/Fire_Molotov.prefab"
+        };
+
+        private static readonly string[] ProjectilePrefabPaths = new string[]
+        {
+            "Assets/Prefabs/Utility/Molotov/MolotovProj.prefab"
+        };
+
+        private static readonly string[] EnemyPrefabPaths = new string[]
+        {
+            "Assets/Prefabs/Enemies/Guard.prefab",
+            "Assets/Prefabs/Enemies/Assaulter.prefab",
+            "Assets/Prefabs/Enemies/Elite.prefab"
         };
 
         [MenuItem("Tools/Wild Bunch/Настроить сетевые префабы снаряжения (Setup Network Equipment)")]
@@ -220,6 +240,12 @@ namespace WildBunch.Networking.Editor
 
                         var netRb = root.GetComponent<NetworkRigidbodyReliable>();
                         if (netRb == null) netRb = root.AddComponent<NetworkRigidbodyReliable>();
+
+                        if (path.EndsWith("Bagage.prefab"))
+                        {
+                            var eqSync = root.GetComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>();
+                            if (eqSync == null) root.AddComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>();
+                        }
 
                         PrefabUtility.SaveAsPrefabAsset(root, path);
                         Debug.Log($"[NetworkPrefabGenerator] Configured NetworkIdentity & NetworkRigidbodyReliable on: {path}");
@@ -252,6 +278,68 @@ namespace WildBunch.Networking.Editor
                 }
             }
 
+            // 2b. Process networked projectiles (e.g. Molotov bottle)
+            foreach (var path in ProjectilePrefabPaths)
+            {
+                if (System.IO.File.Exists(path))
+                {
+                    GameObject root = PrefabUtility.LoadPrefabContents(path);
+                    try
+                    {
+                        var netId = root.GetComponent<NetworkIdentity>();
+                        if (netId == null) netId = root.AddComponent<NetworkIdentity>();
+
+                        var netRb = root.GetComponent<NetworkRigidbodyReliable>();
+                        if (netRb == null) netRb = root.AddComponent<NetworkRigidbodyReliable>();
+
+                        PrefabUtility.SaveAsPrefabAsset(root, path);
+                        Debug.Log($"[NetworkPrefabGenerator] Configured projectile networking on: {path}");
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(root);
+                    }
+                }
+            }
+
+            // 2c. Process networked enemies (Guard, Assaulter, Elite)
+            foreach (var path in EnemyPrefabPaths)
+            {
+                if (System.IO.File.Exists(path))
+                {
+                    GameObject root = PrefabUtility.LoadPrefabContents(path);
+                    try
+                    {
+                        var netId = root.GetComponent<NetworkIdentity>();
+                        if (netId == null) netId = root.AddComponent<NetworkIdentity>();
+
+                        var netTransform = root.GetComponent<NetworkTransformReliable>();
+                        if (netTransform == null) netTransform = root.AddComponent<NetworkTransformReliable>();
+                        netTransform.syncDirection = SyncDirection.ServerToClient;
+                        netTransform.target = root.transform;
+
+                        Animator enemyAnim = root.GetComponentInChildren<Animator>(true);
+                        if (enemyAnim != null)
+                        {
+                            var netAnim = root.GetComponent<NetworkAnimator>();
+                            if (netAnim == null) netAnim = root.AddComponent<NetworkAnimator>();
+                            netAnim.animator = enemyAnim;
+                            netAnim.syncDirection = SyncDirection.ServerToClient;
+                        }
+
+                        var enemySync = root.GetComponent<WildBunch.Networking.World.NetworkEnemySync>();
+                        if (enemySync == null) root.AddComponent<WildBunch.Networking.World.NetworkEnemySync>();
+
+                        PrefabUtility.SaveAsPrefabAsset(root, path);
+                        Debug.Log($"[NetworkPrefabGenerator] Configured enemy networking on: {path}");
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(root);
+                    }
+                }
+            }
+
             // 3. Register all prefabs into NetworkWorldState.prefab
             if (System.IO.File.Exists(WorldStatePrefabPath))
             {
@@ -263,23 +351,22 @@ namespace WildBunch.Networking.Editor
                     {
                         ws.registeredSpawnPrefabs.Clear();
 
-                        foreach (var path in DroppedItemPrefabPaths)
+                        System.Action<string[]> registerList = (paths) =>
                         {
-                            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                            if (asset != null && !ws.registeredSpawnPrefabs.Contains(asset))
+                            foreach (var path in paths)
                             {
-                                ws.registeredSpawnPrefabs.Add(asset);
+                                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                                if (asset != null && !ws.registeredSpawnPrefabs.Contains(asset))
+                                {
+                                    ws.registeredSpawnPrefabs.Add(asset);
+                                }
                             }
-                        }
+                        };
 
-                        foreach (var path in PlacedItemPrefabPaths)
-                        {
-                            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                            if (asset != null && !ws.registeredSpawnPrefabs.Contains(asset))
-                            {
-                                ws.registeredSpawnPrefabs.Add(asset);
-                            }
-                        }
+                        registerList(DroppedItemPrefabPaths);
+                        registerList(PlacedItemPrefabPaths);
+                        registerList(ProjectilePrefabPaths);
+                        registerList(EnemyPrefabPaths);
 
                         PrefabUtility.SaveAsPrefabAsset(wsRoot, WorldStatePrefabPath);
                         Debug.Log($"[NetworkPrefabGenerator] Registered {ws.registeredSpawnPrefabs.Count} prefabs in {WorldStatePrefabPath}!");
@@ -291,15 +378,213 @@ namespace WildBunch.Networking.Editor
                 }
             }
 
+            // 4. Guarantee unique non-zero Mirror _assetId on EVERY networked prefab (prevents RegisterPrefab collisions!)
+            EnsureUniqueAssetIds(DroppedItemPrefabPaths);
+            EnsureUniqueAssetIds(PlacedItemPrefabPaths);
+            EnsureUniqueAssetIds(ProjectilePrefabPaths);
+            EnsureUniqueAssetIds(EnemyPrefabPaths);
+            EnsureUniqueAssetId(WorldStatePrefabPath);
+
+            // 5. Fix all 3p & locomotion FBX Rig Avatars (Copy From NewRigGansta (2) Avatar -> eliminates T-Pose!)
+            FixThirdPersonAnimationAvatars();
+
+            // 6. Generate one-shot FBX effect prefabs for wall breakdown and explosion
+            GenerateFbxEffectPrefabs();
+
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+        }
+
+        private static void EnsureUniqueAssetIds(string[] paths)
+        {
+            foreach (var p in paths) EnsureUniqueAssetId(p);
+        }
+
+        private static void EnsureUniqueAssetId(string prefabPath)
+        {
+            if (!System.IO.File.Exists(prefabPath)) return;
+            string guid = AssetDatabase.AssetPathToGUID(prefabPath);
+            if (string.IsNullOrEmpty(guid)) return;
+
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (asset == null) return;
+
+            var netId = asset.GetComponent<NetworkIdentity>();
+            if (netId == null) return;
+
+            // Deterministic FNV-1a 32-bit hash of prefab GUID (guaranteed unique & non-zero)
+            uint hash = 2166136261u;
+            for (int i = 0; i < guid.Length; i++)
+            {
+                hash ^= guid[i];
+                hash *= 16777619u;
+            }
+            if (hash == 0) hash = 1u;
+
+            SerializedObject so = new SerializedObject(netId);
+            SerializedProperty prop = so.FindProperty("_assetId");
+            if (prop != null && prop.uintValue != hash)
+            {
+                prop.uintValue = hash;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(asset);
+                Debug.Log($"[NetworkPrefabGenerator] Assigned unique _assetId={hash} to {prefabPath}");
+            }
+        }
+
+        private static readonly string[] ThirdPersonAnimFbxPaths = new string[]
+        {
+            "Assets/fbx/Gangster/3pWeapon/3pThompsonM1.fbx",
+            "Assets/fbx/Gangster/3pWeapon/3pColt.fbx",
+            "Assets/fbx/Gangster/3pWeapon/3pStevenAlof.fbx",
+            "Assets/fbx/Gangster/3pWeapon/3pWin1887 (2).fbx",
+            "Assets/fbx/Gangster/BottomAnimations/WalkJump 1.fbx"
+        };
+
+        [MenuItem("Tools/Wild Bunch/Починить аватары 3p-анимаций игрока (Fix T-Pose)")]
+        public static void FixThirdPersonAnimationAvatars()
+        {
+            const string sourceRigPath = "Assets/fbx/Gangster/NewRigGansta (2).fbx";
+            Avatar sourceAvatar = AssetDatabase.LoadAssetAtPath<Avatar>(sourceRigPath);
+            if (sourceAvatar == null)
+            {
+                // Fallback: search sub-assets for Avatar
+                foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(sourceRigPath))
+                {
+                    if (sub is Avatar av)
+                    {
+                        sourceAvatar = av;
+                        break;
+                    }
+                }
+            }
+
+            if (sourceAvatar == null)
+            {
+                Debug.LogWarning($"[NetworkPrefabGenerator] Source Avatar not found at {sourceRigPath}");
+                return;
+            }
+
+            foreach (var fbxPath in ThirdPersonAnimFbxPaths)
+            {
+                if (!System.IO.File.Exists(fbxPath)) continue;
+                ModelImporter importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+                if (importer == null) continue;
+
+                bool changed = false;
+                if (importer.animationType != ModelImporterAnimationType.Human)
+                {
+                    importer.animationType = ModelImporterAnimationType.Human;
+                    changed = true;
+                }
+                if (importer.avatarSetup != ModelImporterAvatarSetup.CopyFromOther)
+                {
+                    importer.avatarSetup = ModelImporterAvatarSetup.CopyFromOther;
+                    changed = true;
+                }
+                if (importer.sourceAvatar != sourceAvatar)
+                {
+                    importer.sourceAvatar = sourceAvatar;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    importer.SaveAndReimport();
+                    Debug.Log($"[NetworkPrefabGenerator] Linked Humanoid Avatar '{sourceAvatar.name}' to {fbxPath} (T-Pose fixed)!");
+                }
+            }
+        }
+
+        [MenuItem("Tools/Wild Bunch/Создать FX префабы из FBX (BreakDown & Explosion)")]
+        public static void GenerateFbxEffectPrefabs()
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Resources"))
+                AssetDatabase.CreateFolder("Assets", "Resources");
+            if (!AssetDatabase.IsValidFolder("Assets/Resources/FX"))
+                AssetDatabase.CreateFolder("Assets/Resources", "FX");
+
+            CreateFbxEffectPrefab("Assets/fbx/BreakDown.fbx", "Assets/Resources/FX/BreakDownFX.prefab", "Assets/Resources/FX/BreakDownFX.controller");
+            CreateFbxEffectPrefab("Assets/fbx/Explosion.fbx", "Assets/Resources/FX/ExplosionFX.prefab", "Assets/Resources/FX/ExplosionFX.controller");
+        }
+
+        private static void CreateFbxEffectPrefab(string fbxPath, string prefabPath, string controllerPath)
+        {
+            if (!System.IO.File.Exists(fbxPath)) return;
+
+            GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            if (fbxAsset == null) return;
+
+            // Find first non-preview AnimationClip inside the FBX
+            AnimationClip clip = null;
+            foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+            {
+                if (sub is AnimationClip c && !c.name.StartsWith("__preview__"))
+                {
+                    clip = c;
+                    break;
+                }
+            }
+
+            UnityEditor.Animations.AnimatorController controller = null;
+            if (clip != null)
+            {
+                if (System.IO.File.Exists(controllerPath))
+                {
+                    AssetDatabase.DeleteAsset(controllerPath);
+                }
+                controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
+                var rootStateMachine = controller.layers[0].stateMachine;
+                var state = rootStateMachine.AddState(clip.name);
+                state.motion = clip;
+                rootStateMachine.defaultState = state;
+                EditorUtility.SetDirty(controller);
+                AssetDatabase.SaveAssets();
+            }
+
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(fbxAsset);
+            try
+            {
+                Animator anim = instance.GetComponentInChildren<Animator>(true);
+                if (anim == null) anim = instance.AddComponent<Animator>();
+                if (controller != null) anim.runtimeAnimatorController = controller;
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                var oneShot = instance.GetComponent<OneShotFbxAnimation>();
+                if (oneShot == null) oneShot = instance.AddComponent<OneShotFbxAnimation>();
+                if (clip != null) oneShot.lifetime = Mathf.Max(1.0f, clip.length + 0.25f);
+
+                PrefabUtility.SaveAsPrefabAsset(instance, prefabPath);
+                Debug.Log($"[NetworkPrefabGenerator] Generated FX prefab {prefabPath} (clip: {(clip != null ? clip.name : "none")})");
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
         }
 
         [InitializeOnLoadMethod]
         private static void AutoCheckNetworkPrefabs()
         {
             var colt = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Weapon/Colt.prefab");
-            if (colt != null && colt.GetComponent<NetworkIdentity>() == null)
+            var guard = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Enemies/Guard.prefab");
+            var bag = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Bagage.prefab");
+            var molotov = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Utility/Molotov/MolotovProj.prefab");
+            var breakFx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/FX/BreakDownFX.prefab");
+
+            uint coltId = colt != null && colt.GetComponent<NetworkIdentity>() != null ? colt.GetComponent<NetworkIdentity>().assetId : 0;
+            uint guardId = guard != null && guard.GetComponent<NetworkIdentity>() != null ? guard.GetComponent<NetworkIdentity>().assetId : 0;
+
+            var thompsonImporter = AssetImporter.GetAtPath("Assets/fbx/Gangster/3pWeapon/3pThompsonM1.fbx") as ModelImporter;
+            bool animAvatarNeedsFix = thompsonImporter != null && thompsonImporter.avatarSetup != ModelImporterAvatarSetup.CopyFromOther;
+
+            bool needsSetup = (coltId == 0) || (guardId == 0) || (coltId == guardId) || animAvatarNeedsFix ||
+                              (bag != null && bag.GetComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>() == null) ||
+                              (guard != null && guard.GetComponent<WildBunch.Networking.World.NetworkEnemySync>() == null) ||
+                              (molotov != null && molotov.GetComponent<NetworkIdentity>() == null) ||
+                              (breakFx == null);
+            if (needsSetup)
             {
                 SetupNetworkEquipmentPrefabs();
             }

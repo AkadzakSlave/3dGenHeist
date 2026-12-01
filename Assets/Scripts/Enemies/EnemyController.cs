@@ -1023,7 +1023,8 @@ public class EnemyController : MonoBehaviour
         {
             UpdateOverheadDebugText("RETREATING TO CORNER!", Color.magenta);
 
-            if (Vector3.Distance(transform.position, dynamicCoverPoint.Value) <= 0.6f || agent.remainingDistance <= 0.4f)
+            bool reachedByAgent = agent != null && agent.enabled && agent.isOnNavMesh && !agent.pathPending && agent.remainingDistance <= 0.4f;
+            if (Vector3.Distance(transform.position, dynamicCoverPoint.Value) <= 0.6f || reachedByAgent)
             {
                 isRetreatingToCorner = false;
                 isPeeking = false;

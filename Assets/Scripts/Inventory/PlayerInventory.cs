@@ -619,14 +619,7 @@ public class PlayerInventory : MonoBehaviour
         {
             if (WildBunch.Networking.World.NetworkWorldState.Instance != null && itemToDrop.itemData != null)
             {
-                uint localId = 0;
-                if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
-                {
-                    localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
-                }
-
                 WildBunch.Networking.World.NetworkWorldState.Instance.CmdSpawnDroppedEquipment(
-                    localId,
                     itemName,
                     targetDropPos,
                     dropRotation,

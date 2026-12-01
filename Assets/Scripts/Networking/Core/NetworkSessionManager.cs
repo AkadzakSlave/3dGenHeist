@@ -278,7 +278,6 @@ namespace WildBunch.Networking.Core
             }
 
             GameObject playerObj = Instantiate(playerPrefab, spawnPosition, spawnRotation);
-            playerObj.transform.localScale = Vector3.one;
 
             CharacterController cc = playerObj.GetComponent<CharacterController>();
             if (cc != null) cc.enabled = false;

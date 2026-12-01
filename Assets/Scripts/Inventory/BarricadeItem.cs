@@ -26,7 +26,7 @@ public class BarricadeItem : EquipableItem
 
     private void Start()
     {
-        if (handMesh != null) handMesh.SetActive(false);
+        if (!isEquipped && handMesh != null) handMesh.SetActive(false);
     }
 
     private void Update()
@@ -145,12 +145,7 @@ public class BarricadeItem : EquipableItem
             {
                 if (WildBunch.Networking.World.NetworkWorldState.Instance != null)
                 {
-                    uint localId = 0;
-                    if (WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance != null)
-                    {
-                        localId = WildBunch.Networking.Players.NetworkPlayerIdentity.LocalPlayerInstance.netId;
-                    }
-                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceBarricade(localId, placePosition, placeRotation);
+                    WildBunch.Networking.World.NetworkWorldState.Instance.CmdPlaceBarricade(placePosition, placeRotation);
                 }
             }
             else
