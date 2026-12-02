@@ -596,7 +596,12 @@ public class EnemyManager : MonoBehaviour
 
     private System.Collections.IEnumerator SpawnEnemiesOfType(GameObject prefab, int count, Transform spawnPoint)
     {
-        if (prefab == null || spawnPoint == null || count <= 0)
+        if (prefab == null)
+        {
+            Debug.LogError("[EnemyManager] Попытка спавна врага, но prefab == null! Проверь слоты Guard/Assaulter/Elite Prefab в EnemyManager на сцене.");
+            yield break;
+        }
+        if (spawnPoint == null || count <= 0)
         {
             yield break;
         }

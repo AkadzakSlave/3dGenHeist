@@ -377,7 +377,22 @@ public class PlayerMovement : MonoBehaviour
         previousVerticalVelocity = velocity.y;
 
         // --- Анимации ---
-        if (animator != null)
+        if (animator == null || !animator.enabled || animator.gameObject == gameObject)
+        {
+            foreach (var a in GetComponentsInChildren<Animator>(true))
+            {
+                if (a == null || a.gameObject == gameObject) continue;
+                if (a.GetComponentInParent<EquipableItem>() != null) continue;
+                if (playerCamera != null && a.transform.IsChildOf(playerCamera.transform)) continue;
+                if (a.isHuman || a.gameObject.name.IndexOf("Gansta", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    animator = a;
+                    break;
+                }
+            }
+        }
+
+        if (animator != null && animator.enabled)
         {
             float animSpeed = isMoving ? (isSprinting ? 2f : (isCrouching ? 0.5f : 1f)) : 0f;
             animator.SetFloat("Speed", animSpeed, 0.1f, Time.deltaTime);

@@ -38,6 +38,8 @@ namespace WildBunch.Networking.Players
         private bool m_IsGrounded = true;
 
         private Animator[] m_AllAnimators;
+        private ThirdPersonItemHolder m_ThirdPersonHolder;
+        private Transform m_RightHandBone;
         private Transform m_RightHandSocket;
         private float m_LastPitchSent = 0f;
         private float m_PitchSendTimer = 0f;
@@ -56,15 +58,41 @@ namespace WildBunch.Networking.Players
 
             if (m_AllAnimators != null)
             {
+                // 1. First pass: find the true 3rd-person Humanoid body Animator (never a weapon/camera Animator!)
                 foreach (var a in m_AllAnimators)
                 {
                     if (a == null) continue;
-                    // Disable root motion so the 3D rig (NewRigGansta) never drifts away from the player root/nameplate/weapon
+                    bool isWeaponOrCamera = a.GetComponentInParent<EquipableItem>() != null ||
+                                            (playerCam != null && a.transform.IsChildOf(playerCam.transform));
+                    if (isWeaponOrCamera) continue;
+
                     a.applyRootMotion = false;
                     a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-                    if (characterAnimator == null && a.gameObject != gameObject)
+
+                    bool looksLikeBodyRig = a.isHuman ||
+                                            a.gameObject.name.IndexOf("Gansta", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            (a.runtimeAnimatorController != null && a.runtimeAnimatorController.name.Contains("PlayerAnim"));
+
+                    if (a.gameObject != gameObject && looksLikeBodyRig)
                     {
                         characterAnimator = a;
+                        break;
+                    }
+                }
+
+                // 2. Fallback: any non-weapon, non-camera child Animator
+                if (characterAnimator == null)
+                {
+                    foreach (var a in m_AllAnimators)
+                    {
+                        if (a == null || a.gameObject == gameObject) continue;
+                        bool isWeaponOrCamera = a.GetComponentInParent<EquipableItem>() != null ||
+                                                (playerCam != null && a.transform.IsChildOf(playerCam.transform));
+                        if (!isWeaponOrCamera)
+                        {
+                            characterAnimator = a;
+                            break;
+                        }
                     }
                 }
 
@@ -73,11 +101,17 @@ namespace WildBunch.Networking.Players
                 if (characterAnimator != null && rootAnim != null && rootAnim != characterAnimator)
                 {
                     rootAnim.enabled = false;
-                    m_AllAnimators = new Animator[] { characterAnimator };
                 }
-                else if (characterAnimator == null && m_AllAnimators.Length > 0)
+                else if (characterAnimator == null && rootAnim != null)
                 {
-                    characterAnimator = m_AllAnimators[0];
+                    characterAnimator = rootAnim;
+                }
+
+                if (characterAnimator != null)
+                {
+                    characterAnimator.applyRootMotion = false;
+                    characterAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    m_AllAnimators = new Animator[] { characterAnimator };
                 }
             }
 
@@ -109,9 +143,27 @@ namespace WildBunch.Networking.Players
         public override void OnStartClient()
         {
             base.OnStartClient();
+            if (m_ThirdPersonHolder == null) m_ThirdPersonHolder = GetComponent<ThirdPersonItemHolder>();
+
             if (!isLocalPlayer)
             {
-                SetupThirdPersonHandSocket();
+                if (m_ThirdPersonHolder != null && m_ThirdPersonHolder.HasEntries)
+                {
+                    m_ThirdPersonHolder.SetRemoteControlled(true);
+                    // Hide all 1st-person Camera ViewModels on remote players (3p WorldModels handle visuals cleanly)
+                    if (inventory != null && inventory.allPossibleItems != null)
+                    {
+                        foreach (var item in inventory.allPossibleItems)
+                        {
+                            if (item != null) SetChildRenderersEnabled(item.gameObject, false);
+                        }
+                    }
+                }
+                else
+                {
+                    SetupThirdPersonHandSocket();
+                }
+
                 ApplyRemoteVisualItem(m_ActiveItemName);
             }
         }
@@ -134,23 +186,32 @@ namespace WildBunch.Networking.Players
 
             if (rightHand != null)
             {
-                GameObject socketObj = new GameObject("ThirdPersonWeaponSocket");
-                m_RightHandSocket = socketObj.transform;
-                m_RightHandSocket.SetParent(rightHand, false);
-                m_RightHandSocket.localPosition = new Vector3(0f, 0.06f, 0.04f);
-                m_RightHandSocket.localRotation = Quaternion.Euler(0f, 0f, 0f);
-                m_RightHandSocket.localScale = Vector3.one;
+                m_RightHandBone = rightHand;
 
-                // Reparent all remote player's inventory items cleanly into the right hand socket
+                // Parent socket to player root (NOT inside Blender 100x-scaled DEF-hand.r) and follow bone in LateUpdate!
+                Transform existing = transform.Find("ThirdPersonWeaponSocket");
+                if (existing != null)
+                {
+                    m_RightHandSocket = existing;
+                }
+                else
+                {
+                    GameObject socketObj = new GameObject("ThirdPersonWeaponSocket");
+                    m_RightHandSocket = socketObj.transform;
+                    m_RightHandSocket.SetParent(transform, false);
+                    m_RightHandSocket.localScale = Vector3.one;
+                }
+
+                // Reparent all remote player's inventory items cleanly into the unscaled hand socket (preserving world scale!)
                 if (inventory != null && inventory.allPossibleItems != null)
                 {
                     foreach (var item in inventory.allPossibleItems)
                     {
                         if (item == null) continue;
-                        item.transform.SetParent(m_RightHandSocket, false);
+                        Quaternion savedLocalRot = item.transform.localRotation;
+                        item.transform.SetParent(m_RightHandSocket, true);
                         item.transform.localPosition = Vector3.zero;
-                        item.transform.localRotation = Quaternion.identity;
-                        item.transform.localScale = Vector3.one * 0.75f;
+                        item.transform.localRotation = savedLocalRot;
                     }
                 }
             }
@@ -412,7 +473,15 @@ namespace WildBunch.Networking.Players
                  activeName.IndexOf("Hammer", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                  activeName.IndexOf("Кувалд", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
-            if (thirdPersonHammer != null)
+            if (m_ThirdPersonHolder == null) m_ThirdPersonHolder = GetComponent<ThirdPersonItemHolder>();
+            bool useDedicated3pHolder = (m_ThirdPersonHolder != null && m_ThirdPersonHolder.HasEntries);
+
+            if (useDedicated3pHolder)
+            {
+                m_ThirdPersonHolder.SetActiveItemByName(activeName);
+                if (thirdPersonHammer != null) thirdPersonHammer.gameObject.SetActive(false);
+            }
+            else if (thirdPersonHammer != null)
             {
                 thirdPersonHammer.gameObject.SetActive(isHammer);
             }
@@ -429,37 +498,77 @@ namespace WildBunch.Networking.Players
                 bool isMatch = !string.IsNullOrEmpty(activeName) && item.itemData != null &&
                     string.Equals(item.itemData.itemName, activeName, System.StringComparison.OrdinalIgnoreCase);
 
-                if (item is WeaponItem w)
+                if (item is WeaponItem w && isMatch)
                 {
-                    if (w.weaponMesh != null)
+                    hasWeaponEquipped = true;
+                    activeWeaponLayer = w.GetTargetLayerName();
+                }
+
+                // When dedicated 3p models exist, keep all 1st-person ViewModel renderers hidden on remote players
+                if (useDedicated3pHolder)
+                {
+                    SetChildRenderersEnabled(item.gameObject, false);
+                    continue;
+                }
+
+                if (item is WeaponItem wMesh)
+                {
+                    if (!wMesh.gameObject.activeSelf) wMesh.gameObject.SetActive(true);
+                    if (wMesh.weaponMesh != null)
                     {
-                        w.weaponMesh.SetActive(isMatch);
+                        wMesh.weaponMesh.SetActive(isMatch);
                     }
                     else
                     {
-                        w.gameObject.SetActive(isMatch);
+                        wMesh.gameObject.SetActive(isMatch);
                     }
-
-                    if (isMatch)
-                    {
-                        hasWeaponEquipped = true;
-                        activeWeaponLayer = w.GetTargetLayerName();
-                    }
+                }
+                else if (item is BagTool bag)
+                {
+                    if (!bag.gameObject.activeSelf) bag.gameObject.SetActive(true);
+                    if (bag.bagMesh != null) bag.bagMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(bag.gameObject, isMatch);
+                }
+                else if (item is HammerTool hammer)
+                {
+                    if (!hammer.gameObject.activeSelf) hammer.gameObject.SetActive(true);
+                    if (hammer.hammerMesh != null) hammer.hammerMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(hammer.gameObject, isMatch);
+                }
+                else if (item is MineItem mine)
+                {
+                    if (!mine.gameObject.activeSelf) mine.gameObject.SetActive(true);
+                    if (mine.handMesh != null) mine.handMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(mine.gameObject, isMatch);
+                }
+                else if (item is DynamiteItem dyn)
+                {
+                    if (!dyn.gameObject.activeSelf) dyn.gameObject.SetActive(true);
+                    if (dyn.handMesh != null) dyn.handMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(dyn.gameObject, isMatch);
+                }
+                else if (item is BarricadeItem bar)
+                {
+                    if (!bar.gameObject.activeSelf) bar.gameObject.SetActive(true);
+                    if (bar.handMesh != null) bar.handMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(bar.gameObject, isMatch);
+                }
+                else if (item is MolotovItem mol)
+                {
+                    if (!mol.gameObject.activeSelf) mol.gameObject.SetActive(true);
+                    if (mol.handMesh != null) mol.handMesh.SetActive(isMatch);
+                    else SetChildRenderersEnabled(mol.gameObject, isMatch);
                 }
                 else
                 {
-                    var renderers = item.GetComponentsInChildren<Renderer>(true);
-                    foreach (var r in renderers)
-                    {
-                        if (r != null) r.enabled = isMatch;
-                    }
+                    SetChildRenderersEnabled(item.gameObject, isMatch);
                 }
             }
 
             // Update ALL character Animators (including child rigged model NewRigGansta)
             if (m_AllAnimators != null)
             {
-                string[] weaponLayers = { "Weapon Layer", "Colt Layer", "Thompson Layer", "Shotgun Layer", "Upper Layer" };
+                string[] weaponLayers = { "Weapon Layer", "Colt Layer", "Thompson Layer", "Shotgun Layer", "Upper Layer", "Hammer Layer" };
                 foreach (var anim in m_AllAnimators)
                 {
                     if (anim == null || anim.runtimeAnimatorController == null) continue;
@@ -471,10 +580,48 @@ namespace WildBunch.Networking.Players
                         int idx = anim.GetLayerIndex(layerName);
                         if (idx != -1)
                         {
-                            float weight = (!string.IsNullOrEmpty(activeWeaponLayer) && layerName == activeWeaponLayer) ? 1f : 0f;
+                            float weight = 0f;
+                            if (isHammer && layerName == "Hammer Layer") weight = 1f;
+                            else if (!string.IsNullOrEmpty(activeWeaponLayer) && layerName == activeWeaponLayer) weight = 1f;
                             anim.SetLayerWeight(idx, weight);
                         }
                     }
+                }
+            }
+        }
+
+        private static void SetChildRenderersEnabled(GameObject go, bool enabled)
+        {
+            if (go == null) return;
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
+            foreach (var r in renderers)
+            {
+                if (r != null) r.enabled = enabled;
+            }
+        }
+
+        public void NotifyLocalHammerSwing(bool isHit)
+        {
+            if (!isLocalPlayer) return;
+            CmdPlayHammerSwing(isHit);
+        }
+
+        [Command]
+        private void CmdPlayHammerSwing(bool isHit)
+        {
+            RpcPlayHammerSwing(isHit);
+        }
+
+        [ClientRpc(includeOwner = false)]
+        private void RpcPlayHammerSwing(bool isHit)
+        {
+            if (m_AllAnimators == null) return;
+            string trig = isHit ? "Hit" : "Miss";
+            foreach (var anim in m_AllAnimators)
+            {
+                if (anim != null && anim.isActiveAndEnabled && anim.runtimeAnimatorController != null)
+                {
+                    anim.SetTrigger(trig);
                 }
             }
         }
@@ -489,6 +636,12 @@ namespace WildBunch.Networking.Players
             }
 
             if (isLocalPlayer) return;
+
+            if (m_RightHandSocket != null && m_RightHandBone != null)
+            {
+                m_RightHandSocket.position = m_RightHandBone.position + transform.rotation * new Vector3(0f, 0.02f, 0.04f);
+                m_RightHandSocket.rotation = transform.rotation;
+            }
 
             if (spineOrHeadBone != null)
             {

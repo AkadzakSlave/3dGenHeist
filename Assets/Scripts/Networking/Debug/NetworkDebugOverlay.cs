@@ -57,6 +57,7 @@ namespace WildBunch.Networking.Debug_Overlay
 
         private void OnGUI()
         {
+            if (PlayerCamera.IsHudHiddenForRecording) return;
             if (!showOverlay) return;
 
             InitStyles();

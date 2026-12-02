@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -31,19 +31,88 @@ public class HammerTool : EquipableItem
     private float nextSwingTime = 0f;
     public bool isArmed { get; private set; } = false; 
     private bool isTransitioning = false;
+    private Animator bodyAnimator;
+
+    private Vector3 hammerRestLocalPos;
+    private Quaternion hammerRestLocalRot;
+    private bool hasSavedHammerRestPose = false;
+    private Coroutine swingVisualCoroutine;
+
+    private Animator ResolveBodyAnimator()
+    {
+        if (bodyAnimator != null && bodyAnimator.enabled) return bodyAnimator;
+
+        Transform root = transform.root;
+        PlayerCamera cam = root.GetComponentInChildren<PlayerCamera>(true);
+        foreach (var a in root.GetComponentsInChildren<Animator>(true))
+        {
+            if (a == null || a.gameObject == root.gameObject) continue;
+            if (a.GetComponentInParent<EquipableItem>() != null) continue;
+            if (cam != null && a.transform.IsChildOf(cam.transform)) continue;
+            if (a.isHuman || a.gameObject.name.IndexOf("Gansta", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                bodyAnimator = a;
+                return bodyAnimator;
+            }
+        }
+        return null;
+    }
+
+    private void SetHammerAnimatorState(bool armed)
+    {
+        if (animator != null && animator.enabled)
+        {
+            animator.SetBool("IsArmed", armed);
+            int idx = animator.GetLayerIndex(animatorLayerName);
+            if (idx != -1) animator.SetLayerWeight(idx, armed ? 1f : 0f);
+        }
+
+        Animator body = ResolveBodyAnimator();
+        if (body != null && body != animator && body.enabled)
+        {
+            body.SetBool("IsArmed", armed);
+            int idx = body.GetLayerIndex(animatorLayerName);
+            if (idx != -1) body.SetLayerWeight(idx, armed ? 1f : 0f);
+        }
+    }
+
+    private void TriggerHammerSwingAnimator(string triggerName)
+    {
+        if (animator != null && animator.enabled) animator.SetTrigger(triggerName);
+
+        Animator body = ResolveBodyAnimator();
+        if (body != null && body != animator && body.enabled)
+        {
+            body.SetTrigger(triggerName);
+        }
+
+        var netSync = GetComponentInParent<WildBunch.Networking.Players.NetworkItemSync>();
+        if (netSync != null && netSync.isLocalPlayer)
+        {
+            netSync.NotifyLocalHammerSwing(triggerName == "Hit");
+        }
+    }
 
     private void Awake()
     {
         isArmed = false;
-        if (hammerMesh != null) hammerMesh.SetActive(false);
-        if (animator != null) animator.SetBool("IsArmed", false);
+        if (hammerMesh != null)
+        {
+            hammerRestLocalPos = hammerMesh.transform.localPosition;
+            hammerRestLocalRot = hammerMesh.transform.localRotation;
+            hasSavedHammerRestPose = true;
+            hammerMesh.SetActive(false);
+        }
+        SetHammerAnimatorState(false);
     }
 
     void Start()
     {
-        isArmed = false;
-        if (animator != null) animator.SetBool("IsArmed", false);
-        if (hammerMesh != null) hammerMesh.SetActive(false);
+        if (!isArmed)
+        {
+            if (hammerMesh != null) hammerMesh.SetActive(false);
+            SetHammerAnimatorState(false);
+        }
         isTransitioning = false;
     }
 
@@ -59,15 +128,7 @@ public class HammerTool : EquipableItem
         isTransitioning = true;
         isArmed = true;
         
-        if (animator != null) 
-        {
-            animator.SetBool("IsArmed", true);
-            int layerIndex = animator.GetLayerIndex(animatorLayerName);
-            if (layerIndex != -1) 
-            {
-                animator.SetLayerWeight(layerIndex, 1f);
-            }
-        }
+        SetHammerAnimatorState(true);
         
         if (hammerMesh != null) hammerMesh.SetActive(true); 
         
@@ -81,13 +142,17 @@ public class HammerTool : EquipableItem
         isArmed = false;
         isTransitioning = false;
         StopAllCoroutines();
-        if (hammerMesh != null) hammerMesh.SetActive(false); 
-        if (animator != null) 
+        swingVisualCoroutine = null;
+        if (hammerMesh != null)
         {
-            animator.SetBool("IsArmed", false);
-            int layerIndex = animator.GetLayerIndex(animatorLayerName);
-            if (layerIndex != -1) animator.SetLayerWeight(layerIndex, 0f);
+            if (hasSavedHammerRestPose)
+            {
+                hammerMesh.transform.localPosition = hammerRestLocalPos;
+                hammerMesh.transform.localRotation = hammerRestLocalRot;
+            }
+            hammerMesh.SetActive(false);
         }
+        SetHammerAnimatorState(false);
     }
 
     public override void PrimaryAction()
@@ -129,9 +194,15 @@ public class HammerTool : EquipableItem
         RaycastHit hit;
         bool hasHit = Physics.Raycast(cam.position, cam.forward, out hit, hitDistance, hitMask);
 
+        if (hammerMesh != null && hasSavedHammerRestPose && isActiveAndEnabled)
+        {
+            if (swingVisualCoroutine != null) StopCoroutine(swingVisualCoroutine);
+            swingVisualCoroutine = StartCoroutine(ProceduralSwingRoutine(hasHit));
+        }
+
         if (hasHit)
         {
-            if (animator != null) animator.SetTrigger("Hit");
+            TriggerHammerSwingAnimator("Hit");
 
             DestructibleWall wall = hit.collider.GetComponentInParent<DestructibleWall>();
             if (wall != null)
@@ -185,7 +256,65 @@ public class HammerTool : EquipableItem
         }
         else
         {
-            if (animator != null) animator.SetTrigger("Miss");
+            TriggerHammerSwingAnimator("Miss");
         }
+    }
+
+    private IEnumerator ProceduralSwingRoutine(bool isHit)
+    {
+        Transform t = hammerMesh.transform;
+
+        // 1. Замах назад и вверх (0.08с)
+        Vector3 windupPos = hammerRestLocalPos + new Vector3(0.08f, 0.12f, -0.10f);
+        Quaternion windupRot = hammerRestLocalRot * Quaternion.Euler(-38f, 18f, -15f);
+
+        // 2. Резкий удар вперёд-вниз (0.09с)
+        Vector3 strikePos = hammerRestLocalPos + new Vector3(-0.14f, -0.08f, isHit ? 0.22f : 0.30f);
+        Quaternion strikeRot = hammerRestLocalRot * Quaternion.Euler(58f, -24f, 18f);
+
+        float elapsed = 0f;
+        float windupDur = 0.08f;
+        while (elapsed < windupDur)
+        {
+            elapsed += Time.deltaTime;
+            float k = Mathf.SmoothStep(0f, 1f, elapsed / windupDur);
+            t.localPosition = Vector3.Lerp(hammerRestLocalPos, windupPos, k);
+            t.localRotation = Quaternion.Slerp(hammerRestLocalRot, windupRot, k);
+            yield return null;
+        }
+
+        elapsed = 0f;
+        float strikeDur = 0.09f;
+        while (elapsed < strikeDur)
+        {
+            elapsed += Time.deltaTime;
+            float k = elapsed / strikeDur;
+            k = k * k; // ускорение к моменту удара
+            t.localPosition = Vector3.Lerp(windupPos, strikePos, k);
+            t.localRotation = Quaternion.Slerp(windupRot, strikeRot, k);
+            yield return null;
+        }
+
+        // Небольшая пауза на ударе о стену для ощущения веса кувалды
+        if (isHit)
+        {
+            yield return new WaitForSeconds(0.05f);
+        }
+
+        // 3. Плавный возврат в исходное положение (0.24с)
+        elapsed = 0f;
+        float recoverDur = 0.24f;
+        while (elapsed < recoverDur)
+        {
+            elapsed += Time.deltaTime;
+            float k = Mathf.SmoothStep(0f, 1f, elapsed / recoverDur);
+            t.localPosition = Vector3.Lerp(strikePos, hammerRestLocalPos, k);
+            t.localRotation = Quaternion.Slerp(strikeRot, hammerRestLocalRot, k);
+            yield return null;
+        }
+
+        t.localPosition = hammerRestLocalPos;
+        t.localRotation = hammerRestLocalRot;
+        swingVisualCoroutine = null;
     }
 }
