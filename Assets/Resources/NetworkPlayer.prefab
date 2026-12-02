@@ -4064,11 +4064,11 @@ GameObject:
   - component: {fileID: 5587208239039230747}
   - component: {fileID: 1316934317074228223}
   - component: {fileID: 8802006018960404991}
-  - component: {fileID: 6204882217044394003}
-  - component: {fileID: 435446123692631050}
-  - component: {fileID: 8570991731553140740}
-  - component: {fileID: 4774815059648857545}
-  - component: {fileID: 5666744144575951158}
+  - component: {fileID: 5447622710446353505}
+  - component: {fileID: 5601241049641430637}
+  - component: {fileID: 6671436963678140677}
+  - component: {fileID: 5224380964438351989}
+  - component: {fileID: 6154487021665222895}
   m_Layer: 2
   m_Name: NetworkPlayer
   m_TagString: Untagged
@@ -4429,7 +4429,7 @@ MonoBehaviour:
     aliases:
     - Molotov
     visualModel: {fileID: 6342513339960854744}
---- !u!114 &6204882217044394003
+--- !u!114 &5447622710446353505
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -4446,7 +4446,7 @@ MonoBehaviour:
   serverOnly: 0
   visibility: 0
   hasSpawned: 0
---- !u!114 &435446123692631050
+--- !u!114 &5601241049641430637
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -4481,7 +4481,7 @@ MonoBehaviour:
   rotationSensitivity: 0.01
   positionPrecision: 0.01
   scalePrecision: 0.01
---- !u!114 &8570991731553140740
+--- !u!114 &6671436963678140677
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -4503,7 +4503,7 @@ MonoBehaviour:
   playerCameraController: {fileID: 0}
   playerInteraction: {fileID: 0}
   remoteBodyMesh: {fileID: 0}
---- !u!114 &4774815059648857545
+--- !u!114 &5224380964438351989
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -4525,7 +4525,7 @@ MonoBehaviour:
   characterAnimator: {fileID: 0}
   thirdPersonHammer: {fileID: 0}
   spineOrHeadBone: {fileID: 0}
---- !u!114 &5666744144575951158
+--- !u!114 &6154487021665222895
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
