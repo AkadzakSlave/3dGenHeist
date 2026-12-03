@@ -498,6 +498,459 @@ namespace WildBunch.Networking.Editor
 
             // Also repair any broken/missing AnimationClip references inside PlayerAnim.controller (Colt/Shotgun/Base)
             FixPlayerAnimControllerClips();
+
+            // Configure Walk_Start (0..30) -> Walk_Loop (30..end) and wire NewGenAnims/Colt_Gang.fbx
+            SetupWalkStartLoopAndColtGang();
+        }
+
+        [MenuItem("Tools/Wild Bunch/Network Setup/Setup Walk Start-Loop & New Colt", false, 106)]
+        public static void SetupWalkStartLoopAndColtGang()
+        {
+            const string walkFbx = "Assets/fbx/Gangster/BottomAnimations/WalkJump 1.fbx";
+            const string coltGangFbx = "Assets/fbx/NewGenAnims/Colt_Gang.fbx";
+            const string controllerPath = "Assets/fbx/Anim/PlayerAnim.controller";
+
+            // 1. Keep WalkJump 1.fbx intact as a full 0..60 looping walk (do NOT split old WalkJump 1 at frame 30!)
+            //    Only split the new Colt_Gang.fbx (which has 0..30 walk-start -> 30..60 walk-loop).
+            SplitWalkTakeIntoStartAndLoop(coltGangFbx, 30f);
+
+            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(controllerPath);
+            if (controller == null) return;
+
+            bool modified = false;
+
+            // Restore Base Layer Walk to full Armature|Walk from WalkJump 1.fbx (fixes frozen legs!)
+            AnimationClip fullBaseWalk = FindExactClip(walkFbx, "Armature|Walk");
+            if (fullBaseWalk != null)
+            {
+                if (RestoreDirectWalkOnLayer(controller, "Base Layer", "Idle", "Walk_Start", "Walk", fullBaseWalk))
+                {
+                    modified = true;
+                }
+            }
+
+            // 2. Update Colt Layer using the animator's new Colt_Gang.fbx (Walk_Start 0..30 -> Walk_Loop 30..60)
+            if (WireNewGenAnimWeapon(controller, coltGangFbx, "Colt Layer", "Colt", 30f))
+            {
+                modified = true;
+            }
+
+            // 3. Remove dead/unused "Upper Layer" if it only holds empty Armature|FlyAnim
+            var layers = new System.Collections.Generic.List<UnityEditor.Animations.AnimatorControllerLayer>(controller.layers);
+            for (int i = layers.Count - 1; i >= 0; i--)
+            {
+                if (layers[i].name == "Upper Layer")
+                {
+                    bool allEmpty = true;
+                    if (layers[i].stateMachine != null)
+                    {
+                        foreach (var cs in layers[i].stateMachine.states)
+                        {
+                            if (cs.state != null && cs.state.motion != null)
+                            {
+                                allEmpty = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (allEmpty)
+                    {
+                        layers.RemoveAt(i);
+                        controller.layers = layers.ToArray();
+                        modified = true;
+                        Debug.Log("[NetworkPrefabGenerator] Removed unused empty 'Upper Layer' from PlayerAnim.controller.");
+                    }
+                }
+            }
+
+            // 4. Add Speed / Fire / Reload parameters & transitions to NewGenAnims/Colt.controller (paired 3p weapon)
+            ConfigurePairedWeaponController("Assets/fbx/NewGenAnims/Colt.controller");
+
+            if (modified)
+            {
+                EditorUtility.SetDirty(controller);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[NetworkPrefabGenerator] Restored full Base Layer Walk (legs) and wired Colt_Gang.fbx Walk_Start (0..30) -> Walk_Loop (30..end) on Colt Layer!");
+            }
+        }
+
+        private static bool WireNewGenAnimWeapon(
+            UnityEditor.Animations.AnimatorController controller,
+            string gangFbxPath,
+            string layerName,
+            string statePrefix,
+            float walkSplitFrame)
+        {
+            if (!System.IO.File.Exists(gangFbxPath)) return false;
+
+            SplitWalkTakeIntoStartAndLoop(gangFbxPath, walkSplitFrame);
+
+            AnimationClip idleClip = FindBestClip(gangFbxPath, "Idle");
+            AnimationClip walkStart = FindExactClip(gangFbxPath, "Walk_Start");
+            AnimationClip walkLoop = FindExactClip(gangFbxPath, "Walk_Loop");
+            AnimationClip fireClip = FindBestClip(gangFbxPath, "Fire");
+            AnimationClip reloadClip = FindBestClip(gangFbxPath, "Reload");
+
+            bool modified = false;
+            foreach (var layer in controller.layers)
+            {
+                if (layer.name != layerName || layer.stateMachine == null) continue;
+                foreach (var cs in layer.stateMachine.states)
+                {
+                    var st = cs.state;
+                    if (st == null) continue;
+                    if (st.name == $"{statePrefix}_Idle" && idleClip != null && st.motion != idleClip) { st.motion = idleClip; modified = true; }
+                    else if (st.name == $"{statePrefix}_Fire" && fireClip != null && st.motion != fireClip) { st.motion = fireClip; modified = true; }
+                    else if (st.name == $"{statePrefix}_Reload" && reloadClip != null && st.motion != reloadClip) { st.motion = reloadClip; modified = true; }
+                }
+            }
+
+            if (walkStart != null && walkLoop != null)
+            {
+                if (WireWalkStartAndLoopOnLayer(controller, layerName, $"{statePrefix}_Idle", $"{statePrefix}_Walk_Start", $"{statePrefix}_Walk", walkStart, walkLoop))
+                {
+                    modified = true;
+                }
+            }
+
+            return modified;
+        }
+
+        private static void ConfigurePairedWeaponController(string controllerPath)
+        {
+            if (!System.IO.File.Exists(controllerPath)) return;
+            var ctrl = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(controllerPath);
+            if (ctrl == null || ctrl.layers.Length == 0 || ctrl.layers[0].stateMachine == null) return;
+
+            bool hasSpeed = false, hasFire = false, hasReload = false;
+            foreach (var p in ctrl.parameters)
+            {
+                if (p.name == "Speed") hasSpeed = true;
+                if (p.name == "Fire") hasFire = true;
+                if (p.name == "Reload") hasReload = true;
+            }
+
+            bool changed = false;
+            if (!hasSpeed) { ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float); changed = true; }
+            if (!hasFire) { ctrl.AddParameter("Fire", AnimatorControllerParameterType.Trigger); changed = true; }
+            if (!hasReload) { ctrl.AddParameter("Reload", AnimatorControllerParameterType.Trigger); changed = true; }
+
+            var sm = ctrl.layers[0].stateMachine;
+            UnityEditor.Animations.AnimatorState idleSt = null, walkSt = null, fireSt = null, reloadSt = null;
+            foreach (var cs in sm.states)
+            {
+                if (cs.state == null) continue;
+                string n = cs.state.name;
+                if (n.IndexOf("Idle", System.StringComparison.OrdinalIgnoreCase) >= 0) idleSt = cs.state;
+                else if (n.IndexOf("Walk", System.StringComparison.OrdinalIgnoreCase) >= 0) walkSt = cs.state;
+                else if (n.IndexOf("Fire", System.StringComparison.OrdinalIgnoreCase) >= 0) fireSt = cs.state;
+                else if (n.IndexOf("Reload", System.StringComparison.OrdinalIgnoreCase) >= 0) reloadSt = cs.state;
+            }
+
+            if (idleSt != null && sm.defaultState != idleSt)
+            {
+                sm.defaultState = idleSt;
+                changed = true;
+            }
+
+            if (idleSt != null && walkSt != null && idleSt.transitions.Length == 0)
+            {
+                var t1 = idleSt.AddTransition(walkSt);
+                t1.hasExitTime = false;
+                t1.duration = 0.1f;
+                t1.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+                var t2 = walkSt.AddTransition(idleSt);
+                t2.hasExitTime = false;
+                t2.duration = 0.1f;
+                t2.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+                changed = true;
+            }
+
+            bool hasAnyFire = false, hasAnyReload = false;
+            foreach (var tr in sm.anyStateTransitions)
+            {
+                if (fireSt != null && tr.destinationState == fireSt) hasAnyFire = true;
+                if (reloadSt != null && tr.destinationState == reloadSt) hasAnyReload = true;
+            }
+
+            if (fireSt != null && !hasAnyFire)
+            {
+                var t = sm.AddAnyStateTransition(fireSt);
+                t.hasExitTime = false;
+                t.duration = 0.04f;
+                t.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Fire");
+                changed = true;
+            }
+
+            if (reloadSt != null && !hasAnyReload)
+            {
+                var t = sm.AddAnyStateTransition(reloadSt);
+                t.hasExitTime = false;
+                t.duration = 0.08f;
+                t.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Reload");
+                changed = true;
+            }
+
+            if (changed)
+            {
+                EditorUtility.SetDirty(ctrl);
+                AssetDatabase.SaveAssets();
+                Debug.Log($"[NetworkPrefabGenerator] Configured paired weapon controller parameters (Speed/Fire/Reload) on {controllerPath}!");
+            }
+        }
+
+        private static bool RestoreDirectWalkOnLayer(
+            UnityEditor.Animations.AnimatorController controller,
+            string layerName,
+            string idleStateName,
+            string walkStartStateName,
+            string walkStateName,
+            AnimationClip fullWalkClip)
+        {
+            UnityEditor.Animations.AnimatorStateMachine sm = null;
+            foreach (var layer in controller.layers)
+            {
+                if (layer.name == layerName)
+                {
+                    sm = layer.stateMachine;
+                    break;
+                }
+            }
+            if (sm == null) return false;
+
+            UnityEditor.Animations.AnimatorState idleState = null;
+            UnityEditor.Animations.AnimatorState walkStartState = null;
+            UnityEditor.Animations.AnimatorState walkState = null;
+
+            foreach (var cs in sm.states)
+            {
+                if (cs.state == null) continue;
+                if (cs.state.name == idleStateName) idleState = cs.state;
+                else if (cs.state.name == walkStartStateName) walkStartState = cs.state;
+                else if (cs.state.name == walkStateName) walkState = cs.state;
+            }
+
+            if (idleState == null || walkState == null) return false;
+
+            bool changed = false;
+            if (walkState.motion != fullWalkClip)
+            {
+                walkState.motion = fullWalkClip;
+                changed = true;
+            }
+
+            if (walkStartState != null)
+            {
+                foreach (var tr in idleState.transitions)
+                {
+                    if (tr.destinationState == walkStartState)
+                    {
+                        tr.destinationState = walkState;
+                        changed = true;
+                    }
+                }
+                sm.RemoveState(walkStartState);
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        private static AnimationClip FindExactClip(string fbxPath, string exactName)
+        {
+            if (!System.IO.File.Exists(fbxPath)) return null;
+            foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+            {
+                if (sub is AnimationClip c && !c.name.StartsWith("__preview__") && c.name == exactName)
+                {
+                    return c;
+                }
+            }
+            return null;
+        }
+
+        private static void SplitWalkTakeIntoStartAndLoop(string fbxPath, float splitFrame)
+        {
+            if (!System.IO.File.Exists(fbxPath)) return;
+            ModelImporter importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (importer == null) return;
+
+            var clips = importer.clipAnimations != null && importer.clipAnimations.Length > 0
+                ? new System.Collections.Generic.List<ModelImporterClipAnimation>(importer.clipAnimations)
+                : new System.Collections.Generic.List<ModelImporterClipAnimation>(importer.defaultClipAnimations);
+
+            if (clips.Count == 0) return;
+
+            bool changed = false;
+            ModelImporterClipAnimation walkSource = null;
+            bool hasWalkStart = false;
+            bool hasWalkLoop = false;
+
+            for (int i = 0; i < clips.Count; i++)
+            {
+                var c = clips[i];
+                if (c.name == "Walk_Start") hasWalkStart = true;
+                if (c.name == "Walk_Loop") hasWalkLoop = true;
+
+                // Ensure Idle clips loop smoothly
+                if (c.name.IndexOf("Idle", System.StringComparison.OrdinalIgnoreCase) >= 0 && !c.loopTime)
+                {
+                    c.loopTime = true;
+                    clips[i] = c;
+                    changed = true;
+                }
+
+                if (walkSource == null &&
+                    c.takeName.IndexOf("Walk", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    c.lastFrame > splitFrame + 5f)
+                {
+                    walkSource = c;
+                }
+            }
+
+            if (walkSource != null)
+            {
+                if (!hasWalkStart)
+                {
+                    var startClip = new ModelImporterClipAnimation
+                    {
+                        name = "Walk_Start",
+                        takeName = walkSource.takeName,
+                        firstFrame = walkSource.firstFrame,
+                        lastFrame = splitFrame,
+                        loopTime = false,
+                        lockRootHeightY = walkSource.lockRootHeightY,
+                        keepOriginalPositionY = walkSource.keepOriginalPositionY,
+                        keepOriginalOrientation = walkSource.keepOriginalOrientation,
+                        keepOriginalPositionXZ = walkSource.keepOriginalPositionXZ
+                    };
+                    clips.Add(startClip);
+                    changed = true;
+                }
+
+                if (!hasWalkLoop)
+                {
+                    var loopClip = new ModelImporterClipAnimation
+                    {
+                        name = "Walk_Loop",
+                        takeName = walkSource.takeName,
+                        firstFrame = splitFrame,
+                        lastFrame = walkSource.lastFrame,
+                        loopTime = true,
+                        lockRootHeightY = walkSource.lockRootHeightY,
+                        keepOriginalPositionY = walkSource.keepOriginalPositionY,
+                        keepOriginalOrientation = walkSource.keepOriginalOrientation,
+                        keepOriginalPositionXZ = walkSource.keepOriginalPositionXZ
+                    };
+                    clips.Add(loopClip);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                importer.clipAnimations = clips.ToArray();
+                importer.SaveAndReimport();
+                Debug.Log($"[NetworkPrefabGenerator] Split Walk into Walk_Start (0..{splitFrame}) + Walk_Loop ({splitFrame}..end) and enabled Idle Loop on {fbxPath}!");
+            }
+        }
+
+        private static bool WireWalkStartAndLoopOnLayer(
+            UnityEditor.Animations.AnimatorController controller,
+            string layerName,
+            string idleStateName,
+            string walkStartStateName,
+            string walkLoopStateName,
+            AnimationClip walkStartClip,
+            AnimationClip walkLoopClip)
+        {
+            UnityEditor.Animations.AnimatorStateMachine sm = null;
+            foreach (var layer in controller.layers)
+            {
+                if (layer.name == layerName)
+                {
+                    sm = layer.stateMachine;
+                    break;
+                }
+            }
+            if (sm == null) return false;
+
+            UnityEditor.Animations.AnimatorState idleState = null;
+            UnityEditor.Animations.AnimatorState walkStartState = null;
+            UnityEditor.Animations.AnimatorState walkLoopState = null;
+
+            foreach (var cs in sm.states)
+            {
+                if (cs.state == null) continue;
+                if (cs.state.name == idleStateName) idleState = cs.state;
+                else if (cs.state.name == walkStartStateName) walkStartState = cs.state;
+                else if (cs.state.name == walkLoopStateName) walkLoopState = cs.state;
+            }
+
+            if (idleState == null || walkLoopState == null) return false;
+
+            bool changed = false;
+
+            if (walkLoopState.motion != walkLoopClip)
+            {
+                walkLoopState.motion = walkLoopClip;
+                changed = true;
+            }
+
+            if (walkStartState == null)
+            {
+                walkStartState = sm.AddState(walkStartStateName, new Vector3(430f, 150f, 0f));
+                changed = true;
+            }
+
+            if (walkStartState.motion != walkStartClip)
+            {
+                walkStartState.motion = walkStartClip;
+                changed = true;
+            }
+
+            // Redirect Idle -> Walk transitions to go to Walk_Start instead
+            foreach (var tr in idleState.transitions)
+            {
+                if (tr.destinationState == walkLoopState)
+                {
+                    tr.destinationState = walkStartState;
+                    tr.hasExitTime = false;
+                    tr.duration = 0.08f;
+                    changed = true;
+                }
+            }
+
+            // Ensure Walk_Start -> Walk_Loop (seamless exit time transition)
+            bool hasStartToLoop = false;
+            bool hasStartToIdle = false;
+            foreach (var tr in walkStartState.transitions)
+            {
+                if (tr.destinationState == walkLoopState) hasStartToLoop = true;
+                if (tr.destinationState == idleState) hasStartToIdle = true;
+            }
+
+            if (!hasStartToLoop)
+            {
+                var tLoop = walkStartState.AddTransition(walkLoopState);
+                tLoop.hasExitTime = true;
+                tLoop.exitTime = 0.95f;
+                tLoop.duration = 0.05f;
+                tLoop.hasFixedDuration = true;
+                changed = true;
+            }
+
+            if (!hasStartToIdle)
+            {
+                var tIdle = walkStartState.AddTransition(idleState);
+                tIdle.hasExitTime = false;
+                tIdle.duration = 0.12f;
+                tIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+                changed = true;
+            }
+
+            return changed;
         }
 
         private static AnimationClip FindBestClip(string fbxPath, params string[] keywords)
@@ -1077,14 +1530,23 @@ namespace WildBunch.Networking.Editor
             var sourceHolder = sourcePlayerPrefab != null ? sourcePlayerPrefab.GetComponent<ThirdPersonItemHolder>() : null;
             bool thirdPersonHolderNeedsSetup = (sourceHolder == null) || (sourceHolder.entries == null) || (sourceHolder.entries.Count < ThirdPersonItemSpecs.Length) || hasChildNetId;
 
-            bool needsSetup = (coltId == 0) || (guardId == 0) || (coltId == guardId) || animAvatarNeedsFix || animControllerNeedsFix || thirdPersonHolderNeedsSetup ||
+            bool coltGangNeedsWalkSplit = System.IO.File.Exists("Assets/fbx/NewGenAnims/Colt_Gang.fbx") &&
+                                          FindExactClip("Assets/fbx/NewGenAnims/Colt_Gang.fbx", "Walk_Loop") == null;
+
+            bool needsSetup = (coltId == 0) || (guardId == 0) || (coltId == guardId) || animAvatarNeedsFix || animControllerNeedsFix || coltGangNeedsWalkSplit || thirdPersonHolderNeedsSetup ||
                               (bag != null && bag.GetComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>() == null) ||
                               (guard != null && guard.GetComponent<WildBunch.Networking.World.NetworkEnemySync>() == null) ||
                               (molotov != null && molotov.GetComponent<NetworkIdentity>() == null) ||
                               breakFxNeedsUpdate;
             if (needsSetup)
             {
-                SetupNetworkEquipmentPrefabs();
+                EditorApplication.delayCall += () =>
+                {
+                    if (!EditorApplication.isPlayingOrWillChangePlaymode)
+                    {
+                        SetupNetworkEquipmentPrefabs();
+                    }
+                };
             }
         }
 

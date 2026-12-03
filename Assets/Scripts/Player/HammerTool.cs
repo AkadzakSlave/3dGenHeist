@@ -40,22 +40,28 @@ public class HammerTool : EquipableItem
 
     private Animator ResolveBodyAnimator()
     {
-        if (bodyAnimator != null && bodyAnimator.enabled) return bodyAnimator;
+        if (bodyAnimator != null && bodyAnimator.enabled && bodyAnimator.runtimeAnimatorController != null) return bodyAnimator;
 
         Transform root = transform.root;
         PlayerCamera cam = root.GetComponentInChildren<PlayerCamera>(true);
+        Animator fallback = null;
         foreach (var a in root.GetComponentsInChildren<Animator>(true))
         {
-            if (a == null || a.gameObject == root.gameObject) continue;
+            if (a == null || !a.enabled || a.runtimeAnimatorController == null) continue;
             if (a.GetComponentInParent<EquipableItem>() != null) continue;
             if (cam != null && a.transform.IsChildOf(cam.transform)) continue;
             if (a.isHuman || a.gameObject.name.IndexOf("Gansta", System.StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                bodyAnimator = a;
-                return bodyAnimator;
+                fallback = a;
+                if (a.gameObject != root.gameObject)
+                {
+                    bodyAnimator = a;
+                    return bodyAnimator;
+                }
             }
         }
-        return null;
+        bodyAnimator = fallback;
+        return bodyAnimator;
     }
 
     private void SetHammerAnimatorState(bool armed)

@@ -477,6 +477,8 @@ public class WeaponItem : EquipableItem
         {
             animator.SetTrigger("Fire");
         }
+        var tpHolderFire = GetComponentInParent<ThirdPersonItemHolder>();
+        if (tpHolderFire != null) tpHolderFire.TriggerActiveWeaponAnim("Fire");
 
         // Мягкая камерная отдача (самовосстанавливающаяся)
         if (PlayerCamera.Instance != null)
@@ -780,6 +782,8 @@ public class WeaponItem : EquipableItem
         {
             animator.SetTrigger("Reload");
         }
+        var tpHolderReload = GetComponentInParent<ThirdPersonItemHolder>();
+        if (tpHolderReload != null) tpHolderReload.TriggerActiveWeaponAnim("Reload");
 
         Debug.Log($"[Weapon] Reloading {GetDisplayName()}...");
         UpdateWeaponUI();

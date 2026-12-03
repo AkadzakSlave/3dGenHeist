@@ -33,6 +33,9 @@ public class ThirdPersonItemHolder : MonoBehaviour
 
     private Transform rightHandBone;
     private PlayerInventory localInventory;
+    private PlayerMovement localMovement;
+    private GameObject currentActiveVisual;
+    private Animator currentActiveWeaponAnimator;
     private string lastSyncedItemName = null;
     private bool isThirdPersonVisible = false;
     private bool isRemoteControlled = false;
@@ -42,6 +45,7 @@ public class ThirdPersonItemHolder : MonoBehaviour
     private void Awake()
     {
         localInventory = GetComponent<PlayerInventory>();
+        localMovement = GetComponent<PlayerMovement>();
         if (handAnchor == null)
         {
             handAnchor = transform.Find("ThirdPersonHandAnchor");
@@ -112,14 +116,23 @@ public class ThirdPersonItemHolder : MonoBehaviour
 
     private void Update()
     {
-        // For local player (Solo or Host/Client local), automatically mirror active inventory slot to 3p hand model
-        if (!isRemoteControlled && localInventory != null)
+        // For local player (Solo or Host/Client local), automatically mirror active inventory slot & speed to 3p hand model
+        if (!isRemoteControlled)
         {
-            EquipableItem active = localInventory.GetActiveItem();
-            string activeName = (active != null && active.itemData != null) ? active.itemData.itemName : "";
-            if (activeName != lastSyncedItemName)
+            if (localInventory != null)
             {
-                SetActiveItemByName(activeName);
+                EquipableItem active = localInventory.GetActiveItem();
+                string activeName = (active != null && active.itemData != null) ? active.itemData.itemName : "";
+                if (activeName != lastSyncedItemName)
+                {
+                    SetActiveItemByName(activeName);
+                }
+            }
+
+            if (localMovement != null && currentActiveWeaponAnimator != null)
+            {
+                float animSpeed = localMovement.IsMoving ? (localMovement.IsSprinting ? 2f : (localMovement.IsCrouching ? 0.5f : 1f)) : 0f;
+                SetActiveWeaponAnimSpeed(animSpeed);
             }
         }
     }
@@ -148,6 +161,8 @@ public class ThirdPersonItemHolder : MonoBehaviour
     public void SetActiveItemByName(string activeItemName)
     {
         lastSyncedItemName = activeItemName ?? "";
+        currentActiveVisual = null;
+        currentActiveWeaponAnimator = null;
 
         if (entries == null) return;
         string target = lastSyncedItemName.Trim();
@@ -160,10 +175,43 @@ public class ThirdPersonItemHolder : MonoBehaviour
             {
                 entry.visualModel.SetActive(match);
             }
+
+            if (match)
+            {
+                currentActiveVisual = entry.visualModel;
+                currentActiveWeaponAnimator = entry.visualModel.GetComponentInChildren<Animator>(true);
+            }
         }
 
         // Re-apply shadow/visibility mode so newly activated model respects 1p vs 3p visibility
         ApplyVisibilityMode();
+    }
+
+    public void SetActiveWeaponAnimSpeed(float speed)
+    {
+        if (currentActiveWeaponAnimator == null || !currentActiveWeaponAnimator.isActiveAndEnabled || currentActiveWeaponAnimator.runtimeAnimatorController == null) return;
+        foreach (var p in currentActiveWeaponAnimator.parameters)
+        {
+            if (p.name == "Speed" && p.type == AnimatorControllerParameterType.Float)
+            {
+                currentActiveWeaponAnimator.SetFloat("Speed", speed, 0.1f, Time.deltaTime);
+                return;
+            }
+        }
+    }
+
+    public void TriggerActiveWeaponAnim(string triggerName)
+    {
+        if (string.IsNullOrEmpty(triggerName)) return;
+        if (currentActiveWeaponAnimator == null || !currentActiveWeaponAnimator.isActiveAndEnabled || currentActiveWeaponAnimator.runtimeAnimatorController == null) return;
+        foreach (var p in currentActiveWeaponAnimator.parameters)
+        {
+            if (p.name == triggerName && p.type == AnimatorControllerParameterType.Trigger)
+            {
+                currentActiveWeaponAnimator.SetTrigger(triggerName);
+                return;
+            }
+        }
     }
 
     public void SetThirdPersonVisible(bool visible)

@@ -69,9 +69,9 @@ namespace WildBunch.Networking.Players
                     a.applyRootMotion = false;
                     a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-                    bool looksLikeBodyRig = a.isHuman ||
+                    bool looksLikeBodyRig = a.runtimeAnimatorController != null && (a.isHuman ||
                                             a.gameObject.name.IndexOf("Gansta", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                            (a.runtimeAnimatorController != null && a.runtimeAnimatorController.name.Contains("PlayerAnim"));
+                                            a.runtimeAnimatorController.name.Contains("PlayerAnim"));
 
                     if (a.gameObject != gameObject && looksLikeBodyRig)
                     {
@@ -80,12 +80,12 @@ namespace WildBunch.Networking.Players
                     }
                 }
 
-                // 2. Fallback: any non-weapon, non-camera child Animator
+                // 2. Fallback: any non-weapon, non-camera child Animator that has a Controller
                 if (characterAnimator == null)
                 {
                     foreach (var a in m_AllAnimators)
                     {
-                        if (a == null || a.gameObject == gameObject) continue;
+                        if (a == null || a.gameObject == gameObject || a.runtimeAnimatorController == null) continue;
                         bool isWeaponOrCamera = a.GetComponentInParent<EquipableItem>() != null ||
                                                 (playerCam != null && a.transform.IsChildOf(playerCam.transform));
                         if (!isWeaponOrCamera)
@@ -325,6 +325,10 @@ namespace WildBunch.Networking.Players
         private void UpdateRemoteAnimations()
         {
             ApplyLocomotionToAllAnimators(m_AnimSpeed, m_IsGrounded);
+            if (m_ThirdPersonHolder != null)
+            {
+                m_ThirdPersonHolder.SetActiveWeaponAnimSpeed(m_AnimSpeed);
+            }
         }
 
         private void ApplyLocomotionToAllAnimators(float speed, bool grounded)
@@ -421,6 +425,7 @@ namespace WildBunch.Networking.Players
         private void RpcPlayRemoteFireEffects(Vector3 origin, Vector3 hitPoint)
         {
             if (isLocalPlayer) return;
+            if (m_ThirdPersonHolder != null) m_ThirdPersonHolder.TriggerActiveWeaponAnim("Fire");
 
             WeaponItem activeWeapon = FindRemoteWeapon(m_ActiveItemName);
             if (activeWeapon != null)
