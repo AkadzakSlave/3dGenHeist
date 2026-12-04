@@ -190,12 +190,54 @@ public class PlayerCamera : MonoBehaviour
     [Tooltip("Нажми F5 в игре, чтобы переключиться на вид от 3-го лица и увидеть своего персонажа так, как его видят другие игроки!")]
     public bool isThirdPerson = false;
     public Vector3 thirdPersonOffset = new Vector3(0.5f, 0.2f, -2.2f);
+    [Tooltip("Дистанция камеры орбиты вокруг игрока в режиме F5 (колёсико мыши приближает/отдаляет)")]
+    public float thirdPersonOrbitDistance = 2.6f;
+
+    private float orbitYaw = 0f;
+    private float orbitPitch = 12f;
+
+    public static bool IsHudHiddenForRecording { get; private set; } = false;
+    private static readonly System.Collections.Generic.List<Canvas> hiddenCanvases = new System.Collections.Generic.List<Canvas>();
+
+    public static void ToggleHideAllUI()
+    {
+        IsHudHiddenForRecording = !IsHudHiddenForRecording;
+
+        if (IsHudHiddenForRecording)
+        {
+            hiddenCanvases.Clear();
+            foreach (var c in FindObjectsByType<Canvas>())
+            {
+                if (c != null && c.enabled)
+                {
+                    c.enabled = false;
+                    hiddenCanvases.Add(c);
+                }
+            }
+        }
+        else
+        {
+            foreach (var c in hiddenCanvases)
+            {
+                if (c != null) c.enabled = true;
+            }
+            hiddenCanvases.Clear();
+        }
+
+        Debug.Log($"<color=cyan>[HUD] Интерфейс для записи видео: {(IsHudHiddenForRecording ? "СКРЫТ [F10]" : "ПОКАЗАН [F10]")}</color>");
+    }
 
     void Update()
     {
         if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f5Key.wasPressedThisFrame)
         {
             ToggleThirdPersonView();
+        }
+
+        // Скрыть/показать весь интерфейс для чистой записи видео/гифок по [F10]
+        if (Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame)
+        {
+            ToggleHideAllUI();
         }
 
         // Переключение фонарика по клавише [F]
@@ -274,13 +316,34 @@ public class PlayerCamera : MonoBehaviour
         float mouseX = clampedX * sensFactor;
         float mouseY = clampedY * sensFactor;
 
+        // В режиме F5 (3-е лицо): зажатый ПКМ крутит камеру вокруг игрока (как в Roblox), не поворачивая само тело
+        bool isOrbiting = isThirdPerson && Mouse.current != null && Mouse.current.rightButton.isPressed;
+        if (isOrbiting)
+        {
+            orbitYaw += mouseX;
+            orbitPitch = Mathf.Clamp(orbitPitch - mouseY, -35f, 65f);
+            return;
+        }
+
+        if (isThirdPerson && Mouse.current != null)
+        {
+            float scroll = Mouse.current.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) > 0.01f)
+            {
+                thirdPersonOrbitDistance = Mathf.Clamp(thirdPersonOrbitDistance - Mathf.Sign(scroll) * 0.25f, 1.3f, 5.0f);
+            }
+        }
+
         xRotation -= mouseY;
         xRotation = Mathf.Clamp(xRotation, -90f, 90f);
 
         // Плавное самовосстановление отдачи к исходной точке прицеливания (игроку не нужно "душиться" и тянуть мышь)
         currentRecoil = Vector2.Lerp(currentRecoil, Vector2.zero, Time.deltaTime * recoilRecoverySpeed);
 
-        transform.localRotation = Quaternion.Euler(xRotation - currentRecoil.x, currentRecoil.y, currentTilt);
+        if (!isThirdPerson)
+        {
+            transform.localRotation = Quaternion.Euler(xRotation - currentRecoil.x, currentRecoil.y, currentTilt);
+        }
         
         if (playerBody != null)
         {
@@ -370,13 +433,69 @@ public class PlayerCamera : MonoBehaviour
         {
             bodyVis.SetLocalPlayer(!isThirdPerson);
         }
-        Debug.Log($"<color=yellow>[Camera] Режим перспективы: {(isThirdPerson ? "3-е лицо (Вид других игроков)" : "1-е лицо")}</color>");
+
+        Transform root = playerBody != null ? playerBody : transform.root;
+        ThirdPersonItemHolder tpHolder = root.GetComponent<ThirdPersonItemHolder>();
+        if (tpHolder != null)
+        {
+            tpHolder.SetThirdPersonVisible(isThirdPerson);
+        }
+
+        // В 3-м лице (F5) просто скрываем 1p-рендереры на камере (ничего не перепрыгивает!)
+        SetFirstPersonItemsVisible(!isThirdPerson);
+
+        if (isThirdPerson)
+        {
+            orbitYaw = 0f;
+            orbitPitch = 12f;
+        }
+        else
+        {
+            transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        }
+
+        Debug.Log($"<color=yellow>[Camera] Режим перспективы: {(isThirdPerson ? "3-е лицо (ПКМ — вращать камеру, колёсико — зум)" : "1-е лицо")}</color>");
+    }
+
+    private void SetFirstPersonItemsVisible(bool visible)
+    {
+        Transform root = playerBody != null ? playerBody : transform.root;
+        PlayerInventory inv = root.GetComponentInChildren<PlayerInventory>(true);
+        if (inv == null || inv.allPossibleItems == null) return;
+
+        foreach (var item in inv.allPossibleItems)
+        {
+            if (item == null) continue;
+            foreach (var r in item.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r != null) r.enabled = visible;
+            }
+        }
+    }
+
+    private void LateUpdate()
+    {
+        // Если включён F5 и игрок переключил слот, поддерживаем 1p-рендереры скрытыми, пока он в 3-м лице
+        if (isThirdPerson)
+        {
+            SetFirstPersonItemsVisible(false);
+        }
     }
 
     private void ApplyCameraPosition()
     {
-        Vector3 basePos = isThirdPerson ? (initialLocalPos + thirdPersonOffset) : initialLocalPos;
-        Vector3 targetPos = basePos + new Vector3(0f, currentCrouchOffset - landingDipOffset, 0f) + targetBobOffset;
+        if (isThirdPerson)
+        {
+            Vector3 pivot = initialLocalPos + new Vector3(0f, currentCrouchOffset - 0.15f, 0f);
+            Quaternion orbitRot = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
+            Vector3 desiredLocalPos = pivot + orbitRot * new Vector3(0f, 0f, -thirdPersonOrbitDistance);
+
+            transform.localPosition = Vector3.Lerp(transform.localPosition, desiredLocalPos, Time.deltaTime * 16f);
+            transform.localRotation = Quaternion.LookRotation((pivot - transform.localPosition).normalized, Vector3.up);
+            return;
+        }
+
+        Vector3 targetPos = initialLocalPos + new Vector3(0f, currentCrouchOffset - landingDipOffset, 0f) + targetBobOffset;
         transform.localPosition = Vector3.Lerp(transform.localPosition, targetPos, Time.deltaTime * 14f);
     }
 }

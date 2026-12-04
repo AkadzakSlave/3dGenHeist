@@ -885,11 +885,7 @@ MonoBehaviour:
   Path: Assets/FMOD_banks/Master.strings.bank
   Name: Master.strings
   StudioPath: bank:/Master.strings
-<<<<<<< HEAD
   lastModified: 639274167520596875
-=======
-  lastModified: 639271856825065535
->>>>>>> feature/steam-coop
   FileSizes:
   - Name: 
     Value: 2716
@@ -1086,11 +1082,7 @@ MonoBehaviour:
   StringsBanks:
   - {fileID: -1049110670933555441}
   cacheVersion: 131859
-<<<<<<< HEAD
   cacheTime: 639274167520596875
-=======
-  cacheTime: 639271856825065535
->>>>>>> feature/steam-coop
   SerializableEventsDict:
   - key: event:/Environment/Items/Main/Main_SwitchPickUp
     index: 0
@@ -2136,11 +2128,7 @@ MonoBehaviour:
   Path: Assets/FMOD_banks/Master.bank
   Name: Master
   StudioPath: bank:/Master
-<<<<<<< HEAD
   lastModified: 639274167520552714
-=======
-  lastModified: 639271856825055605
->>>>>>> feature/steam-coop
   FileSizes: []
   Exists: 1
 --- !u!114 &8838664088890711218

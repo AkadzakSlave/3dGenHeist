@@ -144,7 +144,13 @@ public class EnemyController : MonoBehaviour
 
     [Header("Animation")]
     private Animator animator;
+    private Transform enemyRightHandBone;
+    private Transform enemyWeaponSocket;
+    private WildBunch.Networking.World.NetworkEnemySync networkEnemySync;
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
+    private static readonly int IsGroundedHash = Animator.StringToHash("IsGrounded");
+    private static readonly int IsEquippedHash = Animator.StringToHash("IsEquipped");
+    private static readonly int FireTriggerHash = Animator.StringToHash("Fire");
     private static readonly int IsAlertedHash = Animator.StringToHash("IsAlerted");
     private static readonly int ShootTriggerHash = Animator.StringToHash("Shoot");
     private static readonly int BreachTriggerHash = Animator.StringToHash("BreachAttack");
@@ -233,7 +239,8 @@ public class EnemyController : MonoBehaviour
             }
         }
 
-        animator = GetComponentInChildren<Animator>();
+        networkEnemySync = GetComponent<WildBunch.Networking.World.NetworkEnemySync>();
+        ConfigureEnemyAnimator();
 
         GameObject textObj = new GameObject("OverheadDebugText");
         textObj.transform.SetParent(transform);
@@ -650,14 +657,96 @@ public class EnemyController : MonoBehaviour
         }
     }
 
+    private static bool HasAnimatorParameter(Animator anim, int hash)
+    {
+        if (anim == null || anim.runtimeAnimatorController == null) return false;
+        foreach (var p in anim.parameters)
+        {
+            if (p.nameHash == hash) return true;
+        }
+        return false;
+    }
+
+    private void ConfigureEnemyAnimator()
+    {
+        Animator[] allAnims = GetComponentsInChildren<Animator>(true);
+        animator = null;
+        foreach (var a in allAnims)
+        {
+            if (a.transform != transform)
+            {
+                animator = a;
+                break;
+            }
+        }
+        if (animator == null && allAnims.Length > 0)
+        {
+            animator = allAnims[0];
+        }
+
+        if (animator == null) return;
+
+        animator.applyRootMotion = false;
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+        if (HasAnimatorParameter(animator, IsGroundedHash)) animator.SetBool(IsGroundedHash, true);
+        if (HasAnimatorParameter(animator, IsEquippedHash)) animator.SetBool(IsEquippedHash, true);
+
+        string targetLayer = "Colt Layer";
+        if (data != null)
+        {
+            switch (data.type)
+            {
+                case EnemyType.Assaulter: targetLayer = "Thompson Layer"; break;
+                case EnemyType.Elite: targetLayer = "Shotgun Layer"; break;
+                default: targetLayer = "Colt Layer"; break;
+            }
+        }
+
+        for (int i = 1; i < animator.layerCount; i++)
+        {
+            string layerName = animator.GetLayerName(i);
+            animator.SetLayerWeight(i, layerName == targetLayer ? 1f : 0f);
+        }
+
+        enemyWeaponSocket = transform.Find("EnemyWeaponSocket");
+        if (animator.isHuman)
+        {
+            enemyRightHandBone = animator.GetBoneTransform(HumanBodyBones.RightHand);
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (animator != null && animator.transform != transform)
+        {
+            animator.transform.localPosition = Vector3.zero;
+        }
+
+        if (enemyWeaponSocket != null && enemyRightHandBone != null)
+        {
+            enemyWeaponSocket.position = enemyRightHandBone.position;
+            enemyWeaponSocket.rotation = transform.rotation;
+        }
+    }
+
     private void UpdateAnimator()
     {
         if (animator == null || !animator.enabled) return;
 
         float currentSpeed = (agent != null && agent.enabled && agent.isOnNavMesh) ? agent.velocity.magnitude : 0f;
-        animator.SetFloat(SpeedHash, currentSpeed / Mathf.Max(0.1f, MoveSpeed));
-        animator.SetBool(IsAlertedHash, isAlerted);
-        animator.SetBool(InCoverHash, currentCoverPoint != null || dynamicCoverPoint.HasValue);
+        float normalizedSpeed = Mathf.Clamp(currentSpeed / Mathf.Max(0.1f, MoveSpeed), 0f, 1.5f);
+
+        if (HasAnimatorParameter(animator, SpeedHash)) animator.SetFloat(SpeedHash, normalizedSpeed);
+        if (HasAnimatorParameter(animator, IsGroundedHash)) animator.SetBool(IsGroundedHash, true);
+        if (HasAnimatorParameter(animator, IsEquippedHash)) animator.SetBool(IsEquippedHash, true);
+        if (HasAnimatorParameter(animator, IsAlertedHash)) animator.SetBool(IsAlertedHash, isAlerted);
+        if (HasAnimatorParameter(animator, InCoverHash)) animator.SetBool(InCoverHash, currentCoverPoint != null || dynamicCoverPoint.HasValue);
+
+        if (Mirror.NetworkServer.active && networkEnemySync != null)
+        {
+            networkEnemySync.ServerSetAnimSpeed(normalizedSpeed);
+        }
     }
 
     private void Update()
@@ -1513,7 +1602,13 @@ public class EnemyController : MonoBehaviour
 
         if (animator != null && animator.enabled)
         {
-            animator.SetTrigger(ShootTriggerHash);
+            if (HasAnimatorParameter(animator, FireTriggerHash)) animator.SetTrigger(FireTriggerHash);
+            if (HasAnimatorParameter(animator, ShootTriggerHash)) animator.SetTrigger(ShootTriggerHash);
+        }
+
+        if (Mirror.NetworkServer.active && networkEnemySync != null)
+        {
+            networkEnemySync.ServerNotifyShot();
         }
 
         if (EnemyManager.Instance != null)

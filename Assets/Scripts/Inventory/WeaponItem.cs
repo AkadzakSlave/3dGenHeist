@@ -282,17 +282,29 @@ public class WeaponItem : EquipableItem
         }
 
         string idName = itemData != null ? itemData.itemName : name;
-        if (!string.IsNullOrEmpty(idName))
+        string combined = $"{idName} {name}";
+        if (!string.IsNullOrEmpty(combined))
         {
-            if (idName.IndexOf("Colt", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            if (combined.IndexOf("Colt", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Кольт", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Pistol", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Пистолет", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 return "Colt Layer";
-            if (idName.IndexOf("Tompson", System.StringComparison.OrdinalIgnoreCase) >= 0 || idName.IndexOf("Thompson", System.StringComparison.OrdinalIgnoreCase) >= 0)
+
+            if (combined.IndexOf("Tompson", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Thompson", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Томпсон", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 return "Thompson Layer";
-            if (idName.IndexOf("Steven", System.StringComparison.OrdinalIgnoreCase) >= 0)
+
+            if (combined.IndexOf("Steven", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Стивенс", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Win1887", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Винчестер", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                combined.IndexOf("Shotgun", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 return "Shotgun Layer";
         }
 
-        return animatorLayerName;
+        return "Colt Layer";
     }
 
     public override void PrimaryAction()
@@ -465,6 +477,8 @@ public class WeaponItem : EquipableItem
         {
             animator.SetTrigger("Fire");
         }
+        var tpHolderFire = GetComponentInParent<ThirdPersonItemHolder>();
+        if (tpHolderFire != null) tpHolderFire.TriggerActiveWeaponAnim("Fire");
 
         // Мягкая камерная отдача (самовосстанавливающаяся)
         if (PlayerCamera.Instance != null)
@@ -768,6 +782,8 @@ public class WeaponItem : EquipableItem
         {
             animator.SetTrigger("Reload");
         }
+        var tpHolderReload = GetComponentInParent<ThirdPersonItemHolder>();
+        if (tpHolderReload != null) tpHolderReload.TriggerActiveWeaponAnim("Reload");
 
         Debug.Log($"[Weapon] Reloading {GetDisplayName()}...");
         UpdateWeaponUI();
