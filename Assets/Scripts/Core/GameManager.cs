@@ -230,16 +230,51 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    public void EnsureBankDossiersBound(BankDossier interactingDossier = null)
+    {
+        bool needsRebind = bankDossiers == null || bankDossiers.Length == 0;
+        if (!needsRebind)
+        {
+            for (int i = 0; i < bankDossiers.Length; i++)
+            {
+                if (bankDossiers[i] == null) { needsRebind = true; break; }
+            }
+        }
+        if (!needsRebind && interactingDossier != null && System.Array.IndexOf(bankDossiers, interactingDossier) < 0)
+        {
+            needsRebind = true;
+        }
+
+        if (needsRebind)
+        {
+            BankDossier[] found = FindObjectsByType<BankDossier>();
+            if (found != null && found.Length > 0)
+            {
+                System.Array.Sort(found, (a, b) =>
+                {
+                    int cmp = a.dossierNumber.CompareTo(b.dossierNumber);
+                    return cmp != 0 ? cmp : string.CompareOrdinal(a.name, b.name);
+                });
+                bankDossiers = found;
+                Debug.Log($"<color=cyan>[GameManager] Автопривязано физических досье на сцене: {bankDossiers.Length}</color>");
+            }
+        }
+    }
+
     public void SetupDossiers()
     {
+        EnsureBankDossiersBound();
         if (activeOperationPreset == null || bankDossiers == null || bankDossiers.Length == 0) return;
 
         // Определяем город по текущему дню
         int cityIndex = Mathf.Clamp(currentDay - 1, 0, activeOperationPreset.cities.Count - 1);
         CityConfig currentCity = activeOperationPreset.cities[cityIndex];
 
-        foreach (var dossier in bankDossiers)
+        for (int i = 0; i < bankDossiers.Length; i++)
         {
+            var dossier = bankDossiers[i];
+            if (dossier == null) continue;
+            dossier.dossierNumber = i + 1;
             dossier.Setup(currentCity, difficultyDatabase, activeOperationPreset.bankNamesPool);
         }
         selectedDossier = null;
@@ -247,7 +282,26 @@ public class GameManager : MonoBehaviour
 
     public void SelectDossier(BankDossier dossier)
     {
-        foreach (var d in bankDossiers) d.Deselect();
+        if (dossier == null) return;
+        EnsureBankDossiersBound(dossier);
+
+        if (selectedDossier != null && selectedDossier != dossier)
+        {
+            selectedDossier.Deselect();
+        }
+        if (bankDossiers != null)
+        {
+            foreach (var d in bankDossiers)
+            {
+                if (d != null) d.Deselect();
+            }
+        }
+        // Страховка: снимаем выбор со всех остальных BankDossier на сцене
+        foreach (var d in FindObjectsByType<BankDossier>())
+        {
+            if (d != null && d != dossier) d.Deselect();
+        }
+
         dossier.Select();
         selectedDossier = dossier;
         Debug.Log($"<color=cyan>[Truck] Выбран банк: {selectedDossier.bankName} (Сложность: {selectedDossier.difficultyLevel})</color>");
@@ -261,7 +315,10 @@ public class GameManager : MonoBehaviour
         if (Mirror.NetworkServer.active && WildBunch.Networking.World.NetworkWorldState.Instance != null && bankDossiers != null)
         {
             int idx = System.Array.IndexOf(bankDossiers, dossier);
-            WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncDossier(idx);
+            if (idx >= 0)
+            {
+                WildBunch.Networking.World.NetworkWorldState.Instance.ServerSyncDossier(idx);
+            }
         }
     }
 
