@@ -12,7 +12,8 @@ namespace WildBunch.EditorTools
         private enum Tab
         {
             Presets = 0,
-            EmbeddedFbx = 1
+            EmbeddedFbx = 1,
+            AutoPbr = 2
         }
 
         private struct SurfacePreset
@@ -65,6 +66,11 @@ namespace WildBunch.EditorTools
         private Material sharedRemapMaterial;
         private bool hasScannedFbx = false;
 
+        // Auto PBR state
+        private string pbrTexturesFolder = "Assets/fbx/RoomsSB/Yard2";
+        private string pbrOutputFolder = "Assets/Materials/Environment/Yard2";
+        private string pbrLastStatus = "";
+
         [MenuItem("Tools/Wild Bunch/Material Manager", false, 2)]
         public static void OpenWindow()
         {
@@ -87,7 +93,7 @@ namespace WildBunch.EditorTools
                 MessageType.Info);
 
             EditorGUILayout.Space(4);
-            currentTab = (Tab)GUILayout.Toolbar((int)currentTab, new[] { "Пресеты материалов", "Вшитые материалы в FBX" }, GUILayout.Height(28));
+            currentTab = (Tab)GUILayout.Toolbar((int)currentTab, new[] { "Пресеты материалов", "Вшитые в FBX", "Автосборка PBR" }, GUILayout.Height(28));
             EditorGUILayout.Space(8);
 
             scrollPos = EditorGUILayout.BeginScrollView(scrollPos);
@@ -95,9 +101,13 @@ namespace WildBunch.EditorTools
             {
                 DrawPresetsTab();
             }
-            else
+            else if (currentTab == Tab.EmbeddedFbx)
             {
                 DrawEmbeddedFbxTab();
+            }
+            else
+            {
+                DrawAutoPbrTab();
             }
             EditorGUILayout.EndScrollView();
         }
@@ -255,6 +265,211 @@ namespace WildBunch.EditorTools
                 }
                 EditorGUILayout.EndVertical();
                 EditorGUILayout.EndHorizontal();
+            }
+        }
+
+        private void DrawAutoPbrTab()
+        {
+            EditorGUILayout.HelpBox(
+                "Автоматически собирает готовые URP/Lit материалы из папки с текстурами (*_BaseColor, *_Normal, *_Metallic), " +
+                "переводит все Normal-карты в TextureType = NormalMap и выставляет матовый/деревянный/металлический Smoothness под стиль 30-х.",
+                MessageType.Info);
+
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField("Быстрая сборка для новых локаций (1 клик):", EditorStyles.boldLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Собрать Yard2 (10 мат.)", GUILayout.Height(34)))
+            {
+                int count = BuildPbrMaterialsFromFolder("Assets/fbx/RoomsSB/Yard2", "Assets/Materials/Environment/Yard2");
+                pbrLastStatus = $"Готово! Собрано/обновлено {count} материалов в Assets/Materials/Environment/Yard2";
+            }
+            if (GUILayout.Button("Собрать LevelChoose (13 мат.)", GUILayout.Height(34)))
+            {
+                int count = BuildPbrMaterialsFromFolder("Assets/fbx/RoomsSB/LevelChoose Room/LevelChoose_room_Texture", "Assets/Materials/Environment/LevelChoose");
+                pbrLastStatus = $"Готово! Собрано/обновлено {count} материалов в Assets/Materials/Environment/LevelChoose";
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(10);
+            EditorGUILayout.LabelField("Или соберите материалы из любой своей папки текстур:", EditorStyles.boldLabel);
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            pbrTexturesFolder = EditorGUILayout.TextField("Папка с PNG текстурами", pbrTexturesFolder);
+            pbrOutputFolder = EditorGUILayout.TextField("Куда сохранить .mat", pbrOutputFolder);
+
+            if (GUILayout.Button("Собрать URP-материалы из указанной папки", GUILayout.Height(30)))
+            {
+                int count = BuildPbrMaterialsFromFolder(pbrTexturesFolder, pbrOutputFolder);
+                pbrLastStatus = $"Готово! Собрано/обновлено {count} материалов в {pbrOutputFolder}";
+            }
+            EditorGUILayout.EndVertical();
+
+            if (!string.IsNullOrEmpty(pbrLastStatus))
+            {
+                EditorGUILayout.Space(6);
+                EditorGUILayout.HelpBox(pbrLastStatus, MessageType.Info);
+            }
+        }
+
+        private static int BuildPbrMaterialsFromFolder(string texturesFolder, string outputFolder)
+        {
+            string cleanTexFolder = texturesFolder.Replace("\\", "/").TrimEnd('/');
+            if (!AssetDatabase.IsValidFolder(cleanTexFolder))
+            {
+                Debug.LogError($"[MaterialManager] Папка текстур не найдена: {cleanTexFolder}");
+                return 0;
+            }
+
+            EnsureFolderExists(outputFolder);
+            bool isUrpActive = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Shader targetShader = isUrpActive
+                ? Shader.Find("Universal Render Pipeline/Lit")
+                : Shader.Find("Standard");
+            if (targetShader == null) targetShader = Shader.Find("Standard");
+            if (targetShader == null)
+            {
+                Debug.LogError("[MaterialManager] Не удалось найти стандартный шейдер!");
+                return 0;
+            }
+
+            string[] texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { cleanTexFolder });
+            var baseColorByPrefix = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+            var normalByPrefix = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+            var metallicByPrefix = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+
+            foreach (string guid in texGuids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                string fileName = Path.GetFileNameWithoutExtension(path);
+
+                if (TryExtractPrefix(fileName, "_BaseColor", out string pBase) ||
+                    TryExtractPrefix(fileName, "_Albedo", out pBase))
+                {
+                    baseColorByPrefix[pBase] = path;
+                }
+                else if (TryExtractPrefix(fileName, "_Normal", out string pNorm))
+                {
+                    normalByPrefix[pNorm] = path;
+                }
+                else if (TryExtractPrefix(fileName, "_Metallic", out string pMet))
+                {
+                    metallicByPrefix[pMet] = path;
+                }
+            }
+
+            // 1. Ensure all Normal maps are imported as NormalMap
+            foreach (var normPath in normalByPrefix.Values)
+            {
+                TextureImporter ti = AssetImporter.GetAtPath(normPath) as TextureImporter;
+                if (ti != null && ti.textureType != TextureImporterType.NormalMap)
+                {
+                    ti.textureType = TextureImporterType.NormalMap;
+                    ti.SaveAndReimport();
+                }
+            }
+
+            int createdOrUpdated = 0;
+            string cleanOut = outputFolder.Replace("\\", "/").TrimEnd('/');
+
+            foreach (var kv in baseColorByPrefix)
+            {
+                string prefix = kv.Key;
+                string basePath = kv.Value;
+                string matPath = $"{cleanOut}/{prefix}.mat";
+
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                bool isNew = mat == null;
+                if (isNew)
+                {
+                    mat = new Material(targetShader);
+                }
+                else if (mat.shader != targetShader)
+                {
+                    mat.shader = targetShader;
+                }
+
+                Texture2D baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>(basePath);
+                if (baseTex != null)
+                {
+                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", baseTex);
+                    if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", baseTex);
+                }
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+                if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+
+                if (normalByPrefix.TryGetValue(prefix, out string normPath))
+                {
+                    Texture2D normTex = AssetDatabase.LoadAssetAtPath<Texture2D>(normPath);
+                    if (normTex != null && mat.HasProperty("_BumpMap"))
+                    {
+                        mat.SetTexture("_BumpMap", normTex);
+                        mat.SetFloat("_BumpScale", 1.0f);
+                        mat.EnableKeyword("_NORMALMAP");
+                    }
+                }
+
+                // Smart PBR Metallic/Smoothness by surface name (avoids raw Blender Roughness inversion!)
+                GuessSurfacePresetByName(prefix, out float metallic, out float smoothness, out bool specular);
+
+                if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+                if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
+                if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", specular ? 1f : 0f);
+                if (specular) mat.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                else mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+
+                if (isNew)
+                {
+                    AssetDatabase.CreateAsset(mat, matPath);
+                }
+                else
+                {
+                    EditorUtility.SetDirty(mat);
+                }
+
+                createdOrUpdated++;
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log($"[MaterialManager] Собрано/обновлено {createdOrUpdated} URP-материалов из {cleanTexFolder} → {cleanOut}");
+            return createdOrUpdated;
+        }
+
+        private static bool TryExtractPrefix(string fileName, string suffix, out string prefix)
+        {
+            if (fileName.EndsWith(suffix, System.StringComparison.OrdinalIgnoreCase))
+            {
+                prefix = fileName.Substring(0, fileName.Length - suffix.Length);
+                return !string.IsNullOrEmpty(prefix);
+            }
+            prefix = null;
+            return false;
+        }
+
+        private static void GuessSurfacePresetByName(string name, out float metallic, out float smoothness, out bool specular)
+        {
+            string lower = name.ToLowerInvariant();
+            if (lower.Contains("wall") || lower.Contains("floor") || lower.Contains("roof") ||
+                lower.Contains("enter") || lower.Contains("curtain") || lower.Contains("gardine"))
+            {
+                metallic = 0.0f;
+                smoothness = 0.10f;
+                specular = false;
+            }
+            else if (lower.Contains("safe") || lower.Contains("gate") || lower.Contains("grid") ||
+                     lower.Contains("handle") || lower.Contains("barrel") || lower.Contains("trash") ||
+                     lower.Contains("smoke") || lower.Contains("boombox") || lower.Contains("light"))
+            {
+                metallic = 0.72f;
+                smoothness = 0.42f;
+                specular = true;
+            }
+            else
+            {
+                // Wood / props / boxes / tables / shelves / doors / wardrobes / fences
+                metallic = 0.0f;
+                smoothness = 0.24f;
+                specular = true;
             }
         }
 

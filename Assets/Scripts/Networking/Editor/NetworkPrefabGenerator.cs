@@ -503,23 +503,21 @@ namespace WildBunch.Networking.Editor
             SetupWalkStartLoopAndColtGang();
         }
 
-        [MenuItem("Tools/Wild Bunch/Network Setup/Setup Walk Start-Loop & New Colt", false, 106)]
+        [MenuItem("Tools/Wild Bunch/Network Setup/Setup Walk Start-Loop & NewGenAnims", false, 106)]
         public static void SetupWalkStartLoopAndColtGang()
         {
             const string walkFbx = "Assets/fbx/Gangster/BottomAnimations/WalkJump 1.fbx";
-            const string coltGangFbx = "Assets/fbx/NewGenAnims/Colt_Gang.fbx";
+            const string coltGangFbx = "Assets/fbx/NewGenAnims/Avatars/Colt_Gang.fbx";
+            const string thompsonGangFbx = "Assets/fbx/NewGenAnims/Avatars/Thompson_Gang.fbx";
+            const string stevensGangFbx = "Assets/fbx/NewGenAnims/Avatars/Stevens_Gang.fbx";
             const string controllerPath = "Assets/fbx/Anim/PlayerAnim.controller";
-
-            // 1. Keep WalkJump 1.fbx intact as a full 0..60 looping walk (do NOT split old WalkJump 1 at frame 30!)
-            //    Only split the new Colt_Gang.fbx (which has 0..30 walk-start -> 30..60 walk-loop).
-            SplitWalkTakeIntoStartAndLoop(coltGangFbx, 30f);
 
             var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(controllerPath);
             if (controller == null) return;
 
             bool modified = false;
 
-            // Restore Base Layer Walk to full Armature|Walk from WalkJump 1.fbx (fixes frozen legs!)
+            // 1. Keep Base Layer Walk using full Armature|Walk from WalkJump 1.fbx (0..60 legs loop)
             AnimationClip fullBaseWalk = FindExactClip(walkFbx, "Armature|Walk");
             if (fullBaseWalk != null)
             {
@@ -529,8 +527,16 @@ namespace WildBunch.Networking.Editor
                 }
             }
 
-            // 2. Update Colt Layer using the animator's new Colt_Gang.fbx (Walk_Start 0..30 -> Walk_Loop 30..60)
+            // 2. Wire all NewGenAnims weapon sets (Walk_Start 0..30 -> Walk_Loop 30..end + Idle/Fire/Reload)
             if (WireNewGenAnimWeapon(controller, coltGangFbx, "Colt Layer", "Colt", 30f))
+            {
+                modified = true;
+            }
+            if (WireNewGenAnimWeapon(controller, thompsonGangFbx, "Thompson Layer", "Thompson", 30f))
+            {
+                modified = true;
+            }
+            if (WireNewGenAnimWeapon(controller, stevensGangFbx, "Shotgun Layer", "Shotgun", 30f))
             {
                 modified = true;
             }
@@ -563,14 +569,16 @@ namespace WildBunch.Networking.Editor
                 }
             }
 
-            // 4. Add Speed / Fire / Reload parameters & transitions to NewGenAnims/Colt.controller (paired 3p weapon)
-            ConfigurePairedWeaponController("Assets/fbx/NewGenAnims/Colt.controller");
+            // 4. Add Speed / Fire / Reload parameters & transitions to NewGenAnims paired weapon controllers
+            ConfigurePairedWeaponController("Assets/fbx/NewGenAnims/Controllers/Colt.controller");
+            ConfigurePairedWeaponController("Assets/fbx/NewGenAnims/Controllers/Thompson.controller");
+            ConfigurePairedWeaponController("Assets/fbx/NewGenAnims/Controllers/Stevens.controller");
 
             if (modified)
             {
                 EditorUtility.SetDirty(controller);
                 AssetDatabase.SaveAssets();
-                Debug.Log("[NetworkPrefabGenerator] Restored full Base Layer Walk (legs) and wired Colt_Gang.fbx Walk_Start (0..30) -> Walk_Loop (30..end) on Colt Layer!");
+                Debug.Log("[NetworkPrefabGenerator] Wired NewGenAnims (Colt + Thompson + Stevens) with Walk_Start -> Walk_Loop into PlayerAnim.controller!");
             }
         }
 
@@ -1530,8 +1538,12 @@ namespace WildBunch.Networking.Editor
             var sourceHolder = sourcePlayerPrefab != null ? sourcePlayerPrefab.GetComponent<ThirdPersonItemHolder>() : null;
             bool thirdPersonHolderNeedsSetup = (sourceHolder == null) || (sourceHolder.entries == null) || (sourceHolder.entries.Count < ThirdPersonItemSpecs.Length) || hasChildNetId;
 
-            bool coltGangNeedsWalkSplit = System.IO.File.Exists("Assets/fbx/NewGenAnims/Colt_Gang.fbx") &&
-                                          FindExactClip("Assets/fbx/NewGenAnims/Colt_Gang.fbx", "Walk_Loop") == null;
+            bool coltGangNeedsWalkSplit = (System.IO.File.Exists("Assets/fbx/NewGenAnims/Avatars/Colt_Gang.fbx") &&
+                                           FindExactClip("Assets/fbx/NewGenAnims/Avatars/Colt_Gang.fbx", "Walk_Loop") == null) ||
+                                          (System.IO.File.Exists("Assets/fbx/NewGenAnims/Avatars/Thompson_Gang.fbx") &&
+                                           FindExactClip("Assets/fbx/NewGenAnims/Avatars/Thompson_Gang.fbx", "Walk_Loop") == null) ||
+                                          (System.IO.File.Exists("Assets/fbx/NewGenAnims/Avatars/Stevens_Gang.fbx") &&
+                                           FindExactClip("Assets/fbx/NewGenAnims/Avatars/Stevens_Gang.fbx", "Walk_Loop") == null);
 
             bool needsSetup = (coltId == 0) || (guardId == 0) || (coltId == guardId) || animAvatarNeedsFix || animControllerNeedsFix || coltGangNeedsWalkSplit || thirdPersonHolderNeedsSetup ||
                               (bag != null && bag.GetComponent<WildBunch.Networking.World.NetworkWorldEquipmentSync>() == null) ||
